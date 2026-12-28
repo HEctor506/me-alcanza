@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@theme {
+  --color-noche: #0b1433;
+  --color-noche-2: #121d47;
+  --color-noche-3: #1a2759;
+  --color-linea: #3a4a8c;
+  --color-tinta: #f3f5ff;
+  --color-suave: #b4bce0;
+  --color-sol: #f7e463;
+  --color-turquesa: #4fc1c6;
+  --color-coral: #ff8a75;
+  --color-rojo: #e8452c;
+  --color-azul: #3b4fd8;
+  --color-azul-claro: #8b9bff;
+  --font-sans: var(--fuente-texto), system-ui, sans-serif;
+  --font-titulo: var(--fuente-titulo), system-ui, sans-serif;
+}
+
+@layer base {
+  html { color-scheme: dark; scroll-behavior: smooth; scroll-padding-top: 1.5rem; }
+  body { background: var(--color-noche); color: var(--color-tinta); }
+  h1, h2, h3 { font-family: var(--font-titulo); font-weight: 800; line-height: 1.05; letter-spacing: -0.02em; text-wrap: balance; }
+  p { text-wrap: pretty; }
+  :focus-visible { outline: 3px solid var(--color-sol); outline-offset: 3px; border-radius: 4px; }
+  .sobre-claro :focus-visible { outline-color: var(--color-noche); }
+  button:not(:disabled) { cursor: pointer; }
+}
+
+@layer components {
+  .marco { width: 100%; max-width: 72rem; margin-inline: auto; padding-inline: max(1.25rem, 4vw); }
+  .cifra { font-family: var(--font-titulo); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .campo {
+    width: 100%; min-height: 3.25rem; border-radius: 0.875rem; border: 1px solid var(--color-linea);
+    background: var(--color-noche); color: var(--color-tinta); padding-inline: 1rem; font-size: 1rem;
+  }
+  .campo::placeholder { color: #8f9acb; }
+  .campo[aria-invalid="true"] { border-color: var(--color-coral); }
+  .boton {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 3.25rem; padding-inline: 1.5rem;
+    border-radius: 0.875rem; background: var(--color-sol); color: var(--color-noche);
+    font-family: var(--font-titulo); font-weight: 800; transition: background-color .15s;
+  }
+  .boton:hover:not(:disabled) { background: #fff3a0; }
+  .boton:disabled { opacity: .65; }
+  /* La compra se distingue por trama, no solo por color. */
+  .trama { background-image: repeating-linear-gradient(-45deg, #0b143399 0 4px, transparent 4px 9px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, ::before, ::after { transition: none !important; animation: none !important; }
+}

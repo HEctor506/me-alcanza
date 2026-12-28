@@ -1,0 +1,53 @@
+<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>¿Me alcanza? · Lista de espera</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1433;--bg2:#121d47;--bg3:#1a2759;--line:#26346e;--ink:#f3f5ff;--mut:#a9b2d9;--teal:#4fc1c6;--yel:#f7e463;--red:#e8452c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding-inline:16px;padding-block:32px 48px}
+h1{font-size:clamp(40px,11vw,60px);line-height:1;margin:0 0 12px}h1 em{color:var(--yel);font-style:normal}h2{font-size:22px;margin:0 0 12px}p{color:var(--mut);margin:0 0 12px}
+section{background:var(--bg2);border-radius:20px;padding:20px;margin-top:20px}
+form{display:flex;gap:8px;flex-wrap:wrap}input{flex:1 1 180px;min-width:0;min-height:52px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 14px;font:inherit}
+button{min-height:52px;padding:0 22px;border:0;border-radius:14px;background:var(--yel);color:#141a33;font:800 16px system-ui,sans-serif;cursor:pointer}
+#res,#ok{margin:12px 0 0;font-weight:700;min-height:24px}
+.planes{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}.plan{background:var(--bg3);border-radius:16px;padding:16px}.pro{border:2px solid var(--yel)}
+.precio{font-size:30px;font-weight:800;color:var(--ink);margin:0}ul{padding-left:18px;margin:8px 0 0}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:24px;position:relative}
+.sec{background:var(--bg3);color:var(--ink)}.wide{width:100%;margin-top:10px}.wide:disabled{opacity:1}
+#login input,#app input{width:100%;flex:none;margin-top:10px;display:block}
+.link{background:none;color:var(--teal);min-height:44px;padding:0;font-weight:600}
+#av{width:48px;height:48px;min-height:48px;border-radius:50%;padding:0;font-size:20px}
+#menu{position:absolute;right:0;top:56px;width:240px;background:var(--bg3);border:1px solid var(--line);border-radius:16px;padding:14px;z-index:2}#menu p{margin:0 0 8px}
+[hidden]{display:none!important}
+</style></head><body><main>
+<div id="land"><header><b>¿Me alcanza?</b><button class="sec" data-go="login">Iniciar sesión</button></header>
+<h1><em>¿Me alcanza?</em></h1>
+<p>Antes de comprar, sabe si te alcanza sin quedarte en cero a fin de mes.</p>
+<section><h2>Pruébalo</h2><p>Ejemplo: te quedan <b>$258</b> libres este mes.</p>
+<form id="f"><input id="pre" type="number" min="1" step="any" inputmode="decimal" placeholder="¿Cuánto cuesta? $" aria-label="Precio" required><button>¿Me alcanza?</button></form>
+<p id="res" aria-live="polite"></p></section>
+<section><h2>Gratis para empezar</h2><p>Los primeros 14 días, todo desbloqueado.</p><div class="planes">
+<div class="plan"><b>Gratis</b><p class="precio">$0</p><ul><li>Registrar gastos</li><li>¿Me alcanza?</li><li>Resumen del mes</li><li>1 meta</li></ul></div>
+<div class="plan pro"><b>Pro</b><p class="precio">$1.99<small>/mes</small></p><p>o $14.99 al año (ahorras 37%)</p><ul><li>Metas ilimitadas</li><li>Deudas y cobros</li><li>Exportar a Excel</li><li>Usar en celular y computadora</li></ul></div></div></section>
+<section><h2>Avísame cuando salga</h2>
+<form id="w"><input type="email" placeholder="tu@correo.com" aria-label="Correo" required><button>Avísame</button></form>
+<p id="ok" aria-live="polite">Boceto: todavía no guarda correos.</p></section>
+</div>
+<div id="login" hidden><button class="link" data-go="land">← Volver</button>
+<section><h2 id="tit">Inicia sesión</h2><p>Boceto: es una simulación, no se escribe ni se guarda nada.</p>
+<button class="wide sec" data-go="app">Continuar con Google</button><p style="text-align:center;margin:14px 0 0">o</p>
+<input placeholder="Correo" aria-label="Correo" disabled><input placeholder="Contraseña" aria-label="Contraseña" disabled>
+<button class="link" id="olv">¿Olvidaste tu contraseña?</button><p id="msg" aria-live="polite"></p>
+<button class="wide" data-go="app" id="entrar">Entrar</button>
+<button class="link" id="modo">¿No tienes cuenta? Regístrate</button></section></div>
+<div id="app" hidden><header><b>¿Me alcanza?</b><button id="av" aria-label="Perfil" aria-expanded="false">H</button>
+<div id="menu" hidden><p><b>Hector (ejemplo)</b><br>correo@ejemplo.com</p><p>Plan: Gratis</p>
+<button class="wide" data-go="land">Cerrar sesión</button><button class="link" id="del">Eliminar cuenta</button></div></header>
+<section><h2>Tu app</h2><p>Aquí va la app completa: Dinero, Tabla y Ahorros.</p><p>Toca el círculo de arriba para ver el perfil.</p></section></div>
+</main><script>
+f.onsubmit=e=>{e.preventDefault();const v=+pre.value,q=258-v;res.style.color=q>=0?'var(--teal)':'var(--red)';res.textContent=q>=0?`Sí te alcanza. Te quedan $${q.toFixed(2)}.`:`Todavía no. Te faltan $${(-q).toFixed(2)}.`};
+w.onsubmit=e=>{e.preventDefault();ok.textContent='¡Listo! Así se vería. Este boceto no guardó tu correo.';w.reset()};
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{for(const i of ['land','login','app'])document.getElementById(i).hidden=i!==b.dataset.go;menu.hidden=true;av.setAttribute('aria-expanded','false');msg.textContent='';scrollTo(0,0)});
+let reg=false;modo.onclick=()=>{reg=!reg;tit.textContent=reg?'Crea tu cuenta':'Inicia sesión';entrar.textContent=reg?'Crear cuenta':'Entrar';modo.textContent=reg?'¿Ya tienes cuenta? Inicia sesión':'¿No tienes cuenta? Regístrate';olv.hidden=reg;msg.textContent=''};
+olv.onclick=()=>msg.textContent='Aquí se enviaría un enlace a tu correo.';
+av.onclick=()=>{menu.hidden=!menu.hidden;av.setAttribute('aria-expanded',String(!menu.hidden))};
+del.onclick=()=>del.textContent='Aquí se pediría confirmar';
+</script></body></html>
