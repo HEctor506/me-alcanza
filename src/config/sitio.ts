@@ -5,7 +5,8 @@ export const sitio = {
   correo: "mealcanza.app@gmail.com",
   /** Nombre completo del responsable del tratamiento de datos. PENDIENTE: sin esto no se puede publicar. */
   responsable: null as string | null,
-  privacidad: { version: "borrador-2026-12-28", fecha: "28 de diciembre de 2026", revisadaPorAbogado: false },
+  // Cambiar la versión obliga a todas las cuentas a aceptarla de nuevo en /bienvenida.
+  privacidad: { version: "borrador-2026-12-28-cuentas", fecha: "28 de diciembre de 2026", revisadaPorAbogado: false },
   diasDePrueba: 14,
 } as const;
 

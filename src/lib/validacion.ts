@@ -11,3 +11,21 @@ export const esquemaRegistro = z.object({
 });
 
 export const esquemaEvento = z.object({ nombre: z.enum(["visita", "demo_usada"]), origen });
+
+// --- Acceso (fase 2) ---
+export const LARGO_CONTRASENA = { min: 8, max: 72 } as const; // 72: límite de bcrypt, que usa Supabase
+
+const correo = z.string().trim().toLowerCase().max(254).pipe(z.email());
+const contrasena = z.string().min(LARGO_CONTRASENA.min).max(LARGO_CONTRASENA.max);
+const nombre = z.string().trim().max(60);
+
+export const esquemaRegistroCuenta = z.object({ nombre, correo, contrasena, acepta: z.literal("si") });
+export const esquemaEntrar = z.object({ correo, contrasena: z.string().min(1).max(LARGO_CONTRASENA.max) });
+export const esquemaCorreo = z.object({ correo });
+export const esquemaNuevaContrasena = z.object({ contrasena });
+export const esquemaNombre = z.object({ nombre });
+/** Lo que trae el enlace del correo. "email" es la confirmación de registro. */
+export const esquemaEnlace = z.object({
+  token_hash: z.string().regex(/^[A-Za-z0-9_-]{8,200}$/),
+  type: z.enum(["email", "signup", "recovery", "email_change"]),
+});

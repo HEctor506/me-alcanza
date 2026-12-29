@@ -1,0 +1,227 @@
+// Un Supabase de mentira para las pruebas de navegador: imita lo que la app usa de Auth (GoTrue) y de la API REST.
+// La base es real: Postgres embebido (PGlite) con las mismas migraciones que Supabase, así el disparador que crea
+// la cuenta, las funciones y los permisos son los de verdad. Los correos no se envían: se guardan y las pruebas
+// los leen en GET /_pruebas/correos?correo=...
+//
+// Uso: node pruebas/e2e/supabase-falso.mjs <puerto>
+import { PGlite } from "@electric-sql/pglite";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { readdir, readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+
+const PUERTO = Number(process.argv[2] ?? 4311);
+const SECRETO_JWT = "secreto-solo-para-pruebas";
+const CLAVE_SECRETA = "sb_secret_de_pruebas";
+
+// ---------- Base de datos ----------
+const db = new PGlite();
+await db.exec("create role anon; create role authenticated; create role service_role bypassrls; grant usage on schema public to anon, authenticated, service_role;");
+await db.exec(await readFile("supabase/local/auth-simulado.sql", "utf8"));
+for (const f of (await readdir("supabase/migrations")).sort()) await db.exec(await readFile(`supabase/migrations/${f}`, "utf8"));
+
+/** Ejecuta una función como lo haría PostgREST: con el rol y el usuario del JWT. */
+async function rpc(funcion, argumentos, rol, sub) {
+  if (!/^[a-z_]+$/.test(funcion)) throw Object.assign(new Error("función inválida"), { code: "PGRST202" });
+  const nombres = Object.keys(argumentos);
+  return db.transaction(async (tx) => {
+    await tx.exec(`set local role ${rol}`);
+    await tx.query("select set_config('request.jwt.claim.sub', $1, true)", [sub ?? ""]);
+    const lista = nombres.map((n, i) => `${n} => $${i + 1}`).join(", ");
+    const { rows } = await tx.query(`select public.${funcion}(${lista}) as r`, Object.values(argumentos));
+    const r = rows[0]?.r;
+    return r === undefined || r === "" ? null : r; // las funciones void devuelven null, como PostgREST
+  });
+}
+
+// ---------- Auth ----------
+const usuarios = new Map(); // id → { id, email, password, confirmado, meta, proveedores, creado }
+const enlaces = new Map(); // token_hash → { id, tipo }
+const sesiones = new Map(); // refresh_token → { id, sesion }
+const sesionesVivas = new Set();
+const codigos = new Map(); // código de Google → { id, reto }
+const correos = []; // { correo, tipo, enlace }
+
+const b64 = (x) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).toString("base64url");
+const ahora = () => Math.floor(Date.now() / 1000);
+
+function firmar(payload) {
+  const cuerpo = `${b64({ alg: "HS256", typ: "JWT" })}.${b64(payload)}`;
+  return `${cuerpo}.${createHmac("sha256", SECRETO_JWT).update(cuerpo).digest("base64url")}`;
+}
+function verificar(token) {
+  const [h, p, f] = String(token ?? "").split(".");
+  if (!f || createHmac("sha256", SECRETO_JWT).update(`${h}.${p}`).digest("base64url") !== f) return null;
+  const datos = JSON.parse(Buffer.from(p, "base64url").toString());
+  return datos.exp > ahora() && sesionesVivas.has(datos.session_id) && usuarios.has(datos.sub) ? datos : null;
+}
+
+function comoUsuario(u) {
+  const fecha = new Date(u.creado).toISOString();
+  return {
+    id: u.id, aud: "authenticated", role: "authenticated", email: u.email, phone: "",
+    email_confirmed_at: u.confirmado ? fecha : null, confirmed_at: u.confirmado ? fecha : null,
+    app_metadata: { provider: u.proveedores[0], providers: u.proveedores }, user_metadata: u.meta,
+    identities: u.proveedores.map((p) => ({ identity_id: randomUUID(), id: u.id, user_id: u.id, provider: p, identity_data: { sub: u.id, email: u.email }, email: u.email, created_at: fecha, updated_at: fecha, last_sign_in_at: fecha })),
+    created_at: fecha, updated_at: fecha, is_anonymous: false,
+  };
+}
+
+function nuevaSesion(u) {
+  const session_id = randomUUID();
+  sesionesVivas.add(session_id);
+  const refresh_token = randomBytes(16).toString("hex");
+  const access_token = firmar({ sub: u.id, email: u.email, role: "authenticated", aud: "authenticated", session_id, iat: ahora(), exp: ahora() + 3600 });
+  sesiones.set(refresh_token, { id: u.id, session_id });
+  return { access_token, token_type: "bearer", expires_in: 3600, expires_at: ahora() + 3600, refresh_token, user: comoUsuario(u) };
+}
+
+async function crearUsuario(email, password, meta, proveedor, confirmado) {
+  const u = { id: randomUUID(), email, password, confirmado, meta: meta ?? {}, proveedores: [proveedor], creado: Date.now() };
+  // Como en Supabase: insertar en auth.users dispara la creación del perfil y la cuenta.
+  await db.query("insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3)", [u.id, email, JSON.stringify(u.meta)]);
+  usuarios.set(u.id, u);
+  return u;
+}
+
+function enviarCorreo(u, tipo, redirect) {
+  const token = "pkce_" + randomBytes(12).toString("hex");
+  enlaces.set(token, { id: u.id, tipo });
+  const base = redirect || "http://localhost";
+  correos.push({ correo: u.email, tipo, enlace: `${base}?token_hash=${token}&type=${tipo === "signup" ? "email" : tipo}` });
+}
+
+const buscarPorCorreo = (email) => [...usuarios.values()].find((u) => u.email === String(email ?? "").toLowerCase());
+const error = (estado, code, msg) => ({ estado, cuerpo: { code, error_code: code, msg, message: msg } });
+
+async function auth(metodo, ruta, query, cuerpo, cabeceras) {
+  const jwt = verificar((cabeceras.authorization ?? "").replace(/^Bearer /, ""));
+
+  if (metodo === "GET" && ruta === "/settings") return { estado: 200, cuerpo: { external: { email: true, google: true }, mailer_autoconfirm: false } };
+
+  if (metodo === "POST" && ruta === "/signup") {
+    const email = String(cuerpo.email).toLowerCase();
+    if (String(cuerpo.password).length < 8) return error(422, "weak_password", "Password should be at least 8 characters.");
+    const existente = buscarPorCorreo(email);
+    // Supabase no revela si el correo ya existe: responde con un usuario sin identidades.
+    if (existente) return { estado: 200, cuerpo: { ...comoUsuario(existente), id: randomUUID(), identities: [] } };
+    const u = await crearUsuario(email, cuerpo.password, cuerpo.data, "email", false);
+    enviarCorreo(u, "signup", query.get("redirect_to"));
+    return { estado: 200, cuerpo: comoUsuario(u) };
+  }
+
+  if (metodo === "POST" && ruta === "/verify") {
+    const e = enlaces.get(cuerpo.token_hash);
+    if (!e) return error(403, "otp_expired", "Email link is invalid or has expired");
+    enlaces.delete(cuerpo.token_hash);
+    const u = usuarios.get(e.id);
+    u.confirmado = true;
+    return { estado: 200, cuerpo: nuevaSesion(u) };
+  }
+
+  if (metodo === "POST" && ruta === "/token") {
+    const tipo = query.get("grant_type");
+    if (tipo === "password") {
+      const u = buscarPorCorreo(cuerpo.email);
+      if (!u || u.password !== cuerpo.password) return error(400, "invalid_credentials", "Invalid login credentials");
+      if (!u.confirmado) return error(400, "email_not_confirmed", "Email not confirmed");
+      return { estado: 200, cuerpo: nuevaSesion(u) };
+    }
+    if (tipo === "refresh_token") {
+      const s = sesiones.get(cuerpo.refresh_token);
+      if (!s || !usuarios.has(s.id)) return error(400, "refresh_token_not_found", "Invalid Refresh Token");
+      sesiones.delete(cuerpo.refresh_token);
+      return { estado: 200, cuerpo: nuevaSesion(usuarios.get(s.id)) };
+    }
+    if (tipo === "pkce") {
+      const c = codigos.get(cuerpo.auth_code);
+      codigos.delete(cuerpo.auth_code);
+      const reto = createHash("sha256").update(String(cuerpo.code_verifier ?? "")).digest("base64url");
+      if (!c || c.reto !== reto) return error(400, "bad_code_verifier", "code challenge does not match");
+      return { estado: 200, cuerpo: nuevaSesion(usuarios.get(c.id)) };
+    }
+  }
+
+  // "Google": sin pantalla intermedia, entra directo como google@correo.com y vuelve con un código.
+  if (metodo === "GET" && ruta === "/authorize") {
+    const email = "google@correo.com";
+    const u = buscarPorCorreo(email) ?? (await crearUsuario(email, null, { full_name: "Gabriela Google", email_verified: true }, "google", true));
+    const codigo = randomUUID();
+    codigos.set(codigo, { id: u.id, reto: query.get("code_challenge") });
+    const destino = new URL(query.get("redirect_to"));
+    destino.searchParams.set("code", codigo);
+    return { estado: 302, cabeceras: { location: destino.toString() } };
+  }
+
+  if (ruta === "/user") {
+    if (!jwt) return error(401, "bad_jwt", "invalid JWT");
+    const u = usuarios.get(jwt.sub);
+    if (metodo === "PUT" && cuerpo.password) {
+      if (cuerpo.password === u.password) return error(422, "same_password", "New password should be different from the old password.");
+      u.password = cuerpo.password;
+      if (!u.proveedores.includes("email")) u.proveedores.push("email");
+    }
+    return { estado: 200, cuerpo: comoUsuario(u) };
+  }
+
+  if (metodo === "POST" && ruta === "/logout") {
+    if (jwt) {
+      if (query.get("scope") === "global") for (const [r, s] of sesiones) if (s.id === jwt.sub) { sesionesVivas.delete(s.session_id); sesiones.delete(r); }
+      sesionesVivas.delete(jwt.session_id);
+    }
+    return { estado: 204 };
+  }
+
+  if (metodo === "POST" && ruta === "/recover") {
+    const u = buscarPorCorreo(cuerpo.email);
+    if (u) enviarCorreo(u, "recovery", query.get("redirect_to"));
+    return { estado: 200, cuerpo: {} };
+  }
+
+  if (metodo === "POST" && ruta === "/resend") {
+    const u = buscarPorCorreo(cuerpo.email);
+    if (u && !u.confirmado) enviarCorreo(u, "signup", query.get("redirect_to"));
+    return { estado: 200, cuerpo: {} };
+  }
+
+  const admin = ruta.match(/^\/admin\/users\/([0-9a-f-]{36})$/);
+  if (admin) {
+    if (cabeceras.authorization !== `Bearer ${CLAVE_SECRETA}`) return error(401, "no_authorization", "Admin only");
+    const u = usuarios.get(admin[1]);
+    if (!u) return error(404, "user_not_found", "User not found");
+    if (metodo === "GET") return { estado: 200, cuerpo: comoUsuario(u) };
+    if (metodo === "DELETE") {
+      await db.query("delete from auth.users where id = $1", [u.id]);
+      usuarios.delete(u.id);
+      return { estado: 200, cuerpo: {} };
+    }
+  }
+  return error(404, "not_found", `${metodo} ${ruta} no existe en el Supabase falso`);
+}
+
+// ---------- Servidor ----------
+createServer((req, res) => {
+  let texto = "";
+  req.on("data", (d) => (texto += d)).on("end", async () => {
+    const url = new URL(req.url, `http://${req.headers.host}`);
+    let r;
+    try {
+      const cuerpo = texto ? JSON.parse(texto) : {};
+      if (url.pathname.startsWith("/auth/v1/")) {
+        r = await auth(req.method, url.pathname.slice("/auth/v1".length), url.searchParams, cuerpo, req.headers);
+      } else if (req.method === "POST" && url.pathname.startsWith("/rest/v1/rpc/")) {
+        const jwt = verificar((req.headers.authorization ?? "").replace(/^Bearer /, ""));
+        const secreta = req.headers.apikey === CLAVE_SECRETA;
+        const rol = jwt ? "authenticated" : secreta ? "service_role" : "anon";
+        r = { estado: 200, cuerpo: await rpc(url.pathname.slice("/rest/v1/rpc/".length), cuerpo, rol, jwt?.sub) };
+      } else if (url.pathname === "/_pruebas/correos") {
+        r = { estado: 200, cuerpo: correos.filter((c) => c.correo === url.searchParams.get("correo")) };
+      } else {
+        r = error(404, "not_found", "Ruta desconocida");
+      }
+    } catch (e) {
+      r = { estado: 400, cuerpo: { code: e.code ?? "error", message: e.message } };
+    }
+    res.writeHead(r.estado, { "Content-Type": "application/json", "X-Supabase-Api-Version": "2024-01-01", ...r.cabeceras });
+    res.end(r.cuerpo === undefined || r.estado === 204 ? undefined : JSON.stringify(r.cuerpo));
+  });
+}).listen(PUERTO, "127.0.0.1", () => console.log(`Supabase falso en http://127.0.0.1:${PUERTO}`));

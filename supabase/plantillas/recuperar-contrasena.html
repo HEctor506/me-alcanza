@@ -1,0 +1,10 @@
+<!-- Supabase → Authentication → Emails → "Reset password". Asunto: Crea una contraseña nueva -->
+<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#0b1433">
+  <h1 style="font-size:24px;margin:0 0 16px">Crea una contraseña nueva</h1>
+  <p style="font-size:16px;line-height:1.5">Alguien pidió cambiar la contraseña de tu cuenta de ¿Me alcanza? El enlace vence en una hora.</p>
+  <p style="margin:28px 0">
+    <a href="{{ .RedirectTo }}?token_hash={{ .TokenHash }}&type=recovery"
+       style="background:#f7e463;color:#0b1433;font-weight:800;text-decoration:none;padding:14px 24px;border-radius:12px;display:inline-block">Crear contraseña nueva</a>
+  </p>
+  <p style="font-size:14px;line-height:1.5;color:#4a5280">Si no lo pediste tú, ignora este correo: tu contraseña no cambia.</p>
+</div>

@@ -11,6 +11,7 @@ export async function abrirLocal(carpeta?: string) {
   await db.exec("create table if not exists public._migraciones_locales (archivo text primary key)");
   const { rows: roles } = await db.query("select 1 from pg_roles where rolname = 'service_role'");
   if (!roles.length) await db.exec("create role anon; create role authenticated; create role service_role bypassrls;");
+  await db.exec(await readFile(path.join(process.cwd(), "supabase", "local", "auth-simulado.sql"), "utf8"));
 
   const dir = path.join(process.cwd(), "supabase", "migrations");
   for (const archivo of (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort()) {
