@@ -25,4 +25,6 @@ reales en un Postgres embebido. No tocan tu proyecto de Supabase.
 ## Publicar
 Ver `docs/configurar-servicios.md`. `npm run verificar:lanzamiento` lista lo que falta.
 
+## Dónde quedamos
+`docs/bitacora.md`: estado, pendientes y cómo retomar en otra computadora.
 
