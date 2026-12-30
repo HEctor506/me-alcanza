@@ -1,0 +1,3 @@
+export default function Cargando() {
+  return <p role="status" className="py-16 text-lg text-suave">Cargando tus cuentas…</p>;
+}

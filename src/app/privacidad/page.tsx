@@ -23,7 +23,7 @@ export default function Privacidad() {
           {!sitio.privacidad.revisadaPorAbogado && (
             <p className="rounded-xl border border-sol p-4 text-tinta"><strong className="text-sol!">Borrador.</strong> Este texto todavía debe revisarlo un abogado.</p>
           )}
-          <p>Cubre la página de lanzamiento, la lista de espera y las cuentas de la app. Cuando la app guarde tus gastos se ampliará y te pediremos aceptar la nueva versión.</p>
+          <p>Cubre la página de lanzamiento, la lista de espera y las cuentas de la app.</p>
 
           <h2>Quién responde por tus datos</h2>
           <p><strong>{sitio.responsable ?? "[Pendiente: nombre completo del responsable]"}</strong>, desde Ecuador. Contacto: <Correo />.</p>
@@ -32,6 +32,7 @@ export default function Privacidad() {
           <ul>
             <li><strong>Tu cuenta:</strong> tu correo, tu nombre si nos lo das, tu contraseña guardada de forma que nadie puede leerla, la fecha de registro, la versión de esta política que aceptaste y que declaraste tener 18 años o más.</li>
             <li><strong>Si entras con Google:</strong> Google nos envía tu nombre, tu correo y el enlace a tu foto de perfil. No usamos la foto. Nunca recibimos tu contraseña de Google.</li>
+            <li><strong>Tu dinero:</strong> lo que tú anotas: ingresos, gastos, notas, gastos fijos, sueldo, metas y ahorros. Solo tú puedes verlo en la app. No nos conectamos a tu banco.</li>
             <li><strong>Sesión:</strong> cookies necesarias para mantenerte dentro de tu cuenta. No usamos cookies de publicidad ni de analítica.</li>
             <li><strong>Lista de espera:</strong> tu correo, la fecha, la versión de esta política que aceptaste y el enlace de campaña por el que llegaste, si lo hay (por ejemplo, “tiktok”).</li>
             <li><strong>Conteo de visitas:</strong> cuántas veces se abre la página y se usa la prueba. Sin cookies, sin tu IP y sin vincularlo a tu correo. Si tu navegador pide no ser rastreado, no te contamos.</li>

@@ -21,26 +21,26 @@ El plan completo está en `docs/plan.md` y los pasos con cada clic en `docs/conf
 Sin las claves de Supabase la landing funciona igual (guarda la lista de espera en `.datos-locales/`) y las pantallas de cuenta dicen "El acceso todavía no está configurado".
 
 ### Comprobar que todo está bien
-    npm test                            # 116 pruebas: cálculo, base de datos, API y acceso
-    npm run build && npm run test:e2e   # 20 pruebas de navegador contra un Supabase falso
+    npm test                            # 123 pruebas: cálculo, base de datos, API y acceso
+    npm run build && npm run test:e2e   # 21 pruebas de navegador contra un Supabase falso
     npm run lint && npm run tipos
 
 ---
 
 ## Pendiente de tu parte
 
-### Para ver la fase 2 funcionando de verdad (local)
-- [ ] Crear el proyecto en supabase.com: plan Free, región **East US (Ohio)**. Guardar la contraseña de la base en un gestor de contraseñas.
-- [ ] SQL Editor: ejecutar, en orden y una sola vez cada uno:
-  - [ ] `supabase/migrations/20261228000100_fase1_lista_espera.sql`
-  - [ ] `supabase/migrations/20261228000200_fase2_cuentas.sql`
-- [ ] Table Editor: revisar que las 6 tablas muestran RLS activado.
-- [ ] Copiar la URL y las claves publishable y secret a `.env.local`.
-- [ ] Authentication → URL Configuration: Site URL `http://localhost:3000` y en Redirect URLs `http://localhost:3000/**`.
-- [ ] Authentication → Emails → Templates: pegar las plantillas de `supabase/plantillas/` en **Confirm sign up** y **Reset password** (los asuntos están en el comentario de cada archivo).
-- [ ] Authentication → Sign In / Providers → Email: dejar **Confirm email** activado y la contraseña mínima en 8.
-- [ ] Reiniciar `npm run dev` y probar: crear cuenta, confirmar el correo, entrar, recuperar la contraseña, cambiar el nombre y eliminar la cuenta.
-- [ ] Probar con el correo de tu cuenta de Supabase: el correo de fábrica solo envía al equipo y muy pocos por hora.
+### Para ver el panel funcionando (hacer primero)
+- [ ] Supabase → SQL Editor: ejecutar `supabase/migrations/20261230000100_admin_con_pro.sql` (se puede repetir sin problema).
+- [ ] Ejecutar **una sola vez** `supabase/migrations/20261230000200_fase3_dinero.sql`. **Sin esto `/panel` muestra un error.**
+- [ ] Darte el rol de administrador (cambia el correo): `update public.cuentas set rol = 'admin' where id = (select id from auth.users where email = 'tu@correo.com') returning rol;`
+- [ ] Entrar a `/panel`: pedirá aceptar la privacidad nueva. Probar sueldo, un gasto, un gasto fijo y una meta.
+
+### Supabase (ya avanzado)
+- [x] Proyecto creado, migraciones de las fases 1 y 2 ejecutadas y claves en `.env.local` (comprobado el 30 dic).
+- [ ] Table Editor: revisar que todas las tablas muestran RLS activado.
+- [ ] Authentication → URL Configuration: Site URL `http://localhost:3000` y Redirect URLs `http://localhost:3000/**`.
+- [ ] Authentication → Sign In / Providers → Email: contraseña mínima 8.
+- [ ] Plantillas de correo en español: solo se pueden pegar cuando haya correo propio (SMTP). Mientras tanto llegan en inglés.
 
 ### Google (opcional; correo y contraseña funcionan sin esto)
 - [ ] Google Cloud: proyecto `me-alcanza`, Branding (sin logo), Audience External con tu Gmail en Test users, cliente **Web application** con la redirect URI `https://xxxx.supabase.co/auth/v1/callback`.
@@ -71,7 +71,6 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 ## Preguntas abiertas
 - Quien elimina su cuenta y se registra de nuevo recibe otra prueba de 14 días. ¿Se evita? Decidir en la fase 5.
 - Cambiar el correo de la cuenta no está hecho; por ahora se pide por correo.
-- La calculadora del panel también cuenta como "demo usada" en las métricas de la landing. Se resuelve cuando el panel real la reemplace (fase 3).
 
 ## Notas técnicas
 - Next.js 16: `middleware` ahora se llama `proxy` (`src/proxy.ts`) y `export const dynamic` ya no existe (se usa `connection()`). Antes de cambiar algo de Next, leer `node_modules/next/dist/docs/`.
@@ -82,6 +81,28 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 ---
 
 ## Historial
+
+### 30 dic 2026: Fase 3 (panel Gratis), primera versión
+Hecha en local y probada contra un Supabase falso. **Falta ejecutar sus migraciones en el Supabase real.**
+
+**Hecho**
+- `/panel`: «¿Me alcanza?» con datos propios (incluye pagos atrasados), anotar, editar y borrar gastos e ingresos, calendario y resumen por categoría, cambio de mes, gastos fijos con «Marcar pagado», sueldo y ahorro mensual, metas (guardar y retirar).
+- Base de datos: `ajustes`, `movimientos`, `gastos_fijos`, `metas`, `aportes_ahorro`, con RLS y acceso solo por funciones. El límite de 1 meta en Gratis se aplica en la base.
+- El rol `admin` tiene Pro siempre.
+- Manifiesto para instalar en el celular.
+- Privacidad ampliada a los datos de dinero (versión `borrador-2026-12-30-gastos`).
+
+**Falta o quedó simple**
+- Instalación en el celular sin probar en un teléfono real; faltan iconos PNG de 192 y 512.
+- Gastos fijos y metas no se editan (solo se borran). El gasto fijo no tiene categoría propia.
+- No hay historial de ahorros ni forma de borrar un aporte (se corrige con «Retirar»).
+- El calendario no marca vencimientos ni permite anotar tocando un día (se usa el campo Fecha).
+- No hay «Deshacer» (hay confirmación antes de borrar) ni datos de ejemplo.
+- Las acciones del panel no tienen límite de peticiones por minuto, solo topes de filas.
+- Al terminar la prueba, las metas extra aún admiten aportes; deben quedar en solo lectura (fase 4).
+- **Pruebas de navegador inestables:** pasaron las 21 en una tanda completa, pero en la última fallaron 2 de acceso (entrar con Google y accesibilidad de las pantallas de acceso): 19 de 21. Antes hubo otras tandas con tiempos agotados. Falta encontrar la causa.
+
+**Siguiente:** fase 4 (deudas, cobros, metas ilimitadas y exportar a Excel).
 
 ### 28 dic 2026: Fase 2 (acceso)
 Hecho en local y probado contra un Supabase falso. **Falta conectar el Supabase real** (ver "Pendiente de tu parte").

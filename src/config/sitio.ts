@@ -6,7 +6,7 @@ export const sitio = {
   /** Nombre completo del responsable del tratamiento de datos. PENDIENTE: sin esto no se puede publicar. */
   responsable: null as string | null,
   // Cambiar la versión obliga a todas las cuentas a aceptarla de nuevo en /bienvenida.
-  privacidad: { version: "borrador-2026-12-28-cuentas", fecha: "28 de diciembre de 2026", revisadaPorAbogado: false },
+  privacidad: { version: "borrador-2026-12-30-gastos", fecha: "30 de diciembre de 2026", revisadaPorAbogado: false },
   diasDePrueba: 14,
 } as const;
 

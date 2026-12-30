@@ -13,6 +13,8 @@ Los nombres de los botones pueden cambiar un poco. Haz las partes en orden: con 
 2. **SQL Editor → New query**: pega y ejecuta, en este orden y una sola vez cada uno:
    - `supabase/migrations/20261228000100_fase1_lista_espera.sql`
    - `supabase/migrations/20261228000200_fase2_cuentas.sql`
+   - `supabase/migrations/20261230000100_admin_con_pro.sql`
+   - `supabase/migrations/20261230000200_fase3_dinero.sql`
 3. **Table Editor**: las seis tablas (`lista_espera`, `eventos`, `limites_peticiones`, `perfiles`, `cuentas`, `consentimientos`) deben mostrar RLS activado.
 4. **Project Settings → API Keys**: copia la clave **publishable** (`sb_publishable_...`) y la **secret** (`sb_secret_...`). La URL del proyecto (`https://xxxx.supabase.co`) está en **Project Settings → Data API**.
 5. Pégalas en `.env.local` (ya existe, con `HUELLA_SECRETA` generada): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`. **No pegues la clave secret en chats ni en el código.**
@@ -20,9 +22,10 @@ Los nombres de los botones pueden cambiar un poco. Haz las partes en orden: con 
    - Site URL: `http://localhost:3000`
    - Redirect URLs: agrega `http://localhost:3000/**`
    - Si un enlace del correo te lleva a la página de inicio en vez de a "Confirma tu correo", falta este paso.
-7. **Authentication → Emails → Templates**. Cambia dos plantillas (abre cada archivo, copia todo y pégalo en "Message body"):
-   - **Confirm sign up**: asunto `Confirma tu correo para ¿Me alcanza?`, cuerpo `supabase/plantillas/confirmar-registro.html`
-   - **Reset password**: asunto `Crea una contraseña nueva`, cuerpo `supabase/plantillas/recuperar-contrasena.html`
+7. **Plantillas de correo: sáltalo mientras uses el correo de Supabase.** Los proyectos Free creados desde el 3 de junio de 2026 no pueden editarlas sin un correo propio (SMTP). La app funciona con las originales (llegan en inglés); abre el enlace en el mismo navegador donde lo pediste.
+   - Cuando conectes tu correo propio, en **Authentication → Emails → Templates** pega cada archivo en "Message body":
+     - **Confirm sign up**: asunto `Confirma tu correo para ¿Me alcanza?`, cuerpo `supabase/plantillas/confirmar-registro.html`
+     - **Reset password**: asunto `Crea una contraseña nueva`, cuerpo `supabase/plantillas/recuperar-contrasena.html`
 8. **Authentication → Sign In / Providers → Email**: deja activado **Confirm email** y pon **Minimum password length** en 8.
 
 Reinicia `npm run dev` después de cambiar `.env.local`.
@@ -79,4 +82,4 @@ Freemius (fase 5), correos propios y Sentry (fases 6 y 7) se documentan al const
 - Cuentas por día: `select date(creado_en), count(*) from cuentas group by 1 order by 1 desc;`
 
 ## Dar el rol de administrador
-`update cuentas set rol = 'admin' where id = (select id from auth.users where email = 'tu@correo.com');` (el panel de administración llega en la fase 6).
+`update cuentas set rol = 'admin' where id = (select id from auth.users where email = 'tu@correo.com');` El administrador tiene todas las funciones Pro sin pagar (requiere la migración `20261230000100_admin_con_pro.sql`). El panel de administración llega en la fase 6.

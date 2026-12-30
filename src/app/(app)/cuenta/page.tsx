@@ -43,7 +43,9 @@ export default async function MiCuenta() {
         </Seccion>
 
         <Seccion id="t-plan" titulo="Plan">
-          {prueba ? (
+          {cuenta.rol === "admin" ? (
+            <p>Pro de administrador: todas las funciones, sin vencimiento ni pago.</p>
+          ) : prueba ? (
             <p>Pro de prueba hasta el {prueba.fecha}. Después pasas a Gratis automáticamente: no pedimos tarjeta, así que no se cobra nada.</p>
           ) : (
             <p>Gratis. Los planes de pago llegan pronto.</p>

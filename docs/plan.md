@@ -7,7 +7,7 @@ Aprobado el 28 de diciembre de 2026.
 |---|---|---|
 | 1. Landing | Demo sin cuenta, precios, preguntas, lista de espera, SEO y borrador de privacidad | Hecha en local y subida a GitHub. Sin publicar |
 | 2. Acceso | Google, correo y contraseña, recuperación, perfil, eliminar cuenta, aviso en TikTok/Instagram | Hecha en local y probada contra un Supabase falso. Falta conectar el Supabase real y Google |
-| 3. Panel Gratis | Gastos, gastos fijos, "¿Me alcanza?", resumen, 1 meta, PWA | Pendiente |
+| 3. Panel Gratis | Gastos, gastos fijos, "¿Me alcanza?", resumen, 1 meta, PWA | Primera versión en local; detalles en `bitacora.md` |
 | 4. Pro | Metas ilimitadas, deudas, cobros, exportar `.xlsx`, límites por plan | Pendiente |
 | 5. Freemius | Checkout, webhook, cancelación, pruebas en sandbox | Pendiente |
 | 6. Administrador y correos | Usuarios, planes, métricas, correos transaccionales | Pendiente |
