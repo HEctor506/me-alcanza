@@ -23,7 +23,8 @@ Las pruebas de navegador levantan `pruebas/e2e/supabase-falso.mjs`, que imita Su
 reales en un Postgres embebido. No tocan tu proyecto de Supabase.
 
 ## Publicar
-Ver `docs/configurar-servicios.md`. `npm run verificar:lanzamiento` lista lo que falta.
+Ver `docs/configurar-servicios.md` (Supabase, Google, Netlify y pagos con Freemius). `npm run verificar:lanzamiento` lista lo que falta.
+Copias de seguridad cifradas y cómo restaurarlas: `docs/copias-de-seguridad.md`.
 
 ## Dónde quedamos
 `docs/bitacora.md`: estado, pendientes y cómo retomar en otra computadora.

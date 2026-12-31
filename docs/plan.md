@@ -9,9 +9,9 @@ Aprobado el 28 de diciembre de 2026.
 | 2. Acceso | Google, correo y contraseña, recuperación, perfil, eliminar cuenta, aviso en TikTok/Instagram | Hecha en local y probada contra un Supabase falso. Falta conectar el Supabase real y Google |
 | 3. Panel Gratis | Gastos, gastos fijos, "¿Me alcanza?", resumen, 1 meta, PWA | Hecha en local (31 dic). Falta probar la instalación en un celular |
 | 4. Pro | Metas ilimitadas, deudas, cobros, exportar `.xlsx`, límites por plan | Hecha en local (31 dic) |
-| 5. Freemius | Checkout, webhook, cancelación, pruebas en sandbox | Pendiente |
+| 5. Freemius | Checkout, webhook, cancelación, pruebas en sandbox | Hecha en local (31 dic) contra un Freemius falso. Falta la cuenta de Freemius y un pago de prueba en sandbox |
 | 6. Administrador y correos | Usuarios, planes, métricas, correos transaccionales | Administrador hecho en local (31 dic). Correos: falta correo propio (SMTP) |
-| 7. Lanzamiento | Textos legales, seguridad, restaurar una copia, despliegue, checklist | Pendiente |
+| 7. Lanzamiento | Textos legales, seguridad, restaurar una copia, despliegue, checklist | Seguridad (cabeceras, CSP, límites) y copia cifrada hechas en local (31 dic). Faltan textos legales, programar la copia, dominio, despliegue y checklist |
 
 Al final de cada fase: ejecutarla, probarla y decir qué quedó hecho y qué falta.
 
@@ -27,7 +27,7 @@ Next.js, TypeScript, Tailwind, Supabase y Netlify.
 - Un único módulo de cálculo con pruebas, para la demo y el panel.
 - RLS en todas las tablas, validación en servidor y límites del plan también en la base de datos.
 - La prueba de 14 días la controla la app.
-- El webhook de Freemius verifica la firma, consulta el estado real y actualiza el acceso; una revisión diaria corrige avisos perdidos.
+- El webhook de Freemius verifica la firma, consulta el estado real y actualiza el acceso; una revisión diaria corrige avisos perdidos (pendiente).
 - El administrador ve usuarios, planes y métricas, nunca los movimientos de nadie.
 - Analítica propia sin cookies; Sentry sin montos ni notas.
 
@@ -39,7 +39,7 @@ Next.js, TypeScript, Tailwind, Supabase y Netlify.
 | Pagos | `suscripciones`, `webhook_eventos` |
 | Operación | `lista_espera`, `eventos`, `limites_peticiones`, `auditoria_admin` |
 
-Ya existen todas salvo `suscripciones` y `webhook_eventos` (fase 5). La fase 3 agregó además `ajustes`.
+Ya existen todas. La fase 3 agregó además `ajustes`.
 
 ## Fase 2: cómo funciona el acceso
 - Todo pasa por el servidor: el navegador nunca habla con Supabase y las claves no salen del servidor.
@@ -53,4 +53,5 @@ Ya existen todas salvo `suscripciones` y `webhook_eventos` (fase 5). La fase 3 a
 - Revisión legal de la privacidad (ya cubre cuentas, como borrador).
 - Correo propio (SMTP) en Supabase antes de abrir el registro: el de fábrica solo envía al equipo y pocos por hora.
 - Dominio.
-- Quien elimina su cuenta y se registra de nuevo recibe otra prueba de 14 días. Decidir en la fase 5 si se evita.
+- Quien elimina su cuenta y se registra de nuevo recibe otra prueba de 14 días. Sigue sin decidir si se evita (la fase 5 no lo cambió).
+- Revisión diaria que corrige avisos perdidos de Freemius (necesita una tarea programada).

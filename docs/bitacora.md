@@ -21,8 +21,8 @@ El plan completo está en `docs/plan.md` y los pasos con cada clic en `docs/conf
 Sin las claves de Supabase la landing funciona igual (guarda la lista de espera en `.datos-locales/`) y las pantallas de cuenta dicen "El acceso todavía no está configurado".
 
 ### Comprobar que todo está bien
-    npm test                            # 139 pruebas: cálculo, base de datos, API, acceso, panel y Excel
-    npm run build && npm run test:e2e   # 26 pruebas de navegador contra un Supabase falso
+    npm test                            # 162 pruebas: cálculo, base de datos, API, acceso, panel, Excel, pagos y copias
+    npm run build && npm run test:e2e   # 38 pruebas de navegador contra un Supabase y un Freemius falsos
     npm run lint && npm run tipos
 
 ---
@@ -38,6 +38,9 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
   - [ ] `supabase/migrations/20261230000200_fase3_dinero.sql`
   - [ ] `supabase/migrations/20261231000100_fase4_pro.sql`
   - [ ] `supabase/migrations/20261231000200_fase6_admin.sql`
+  - [ ] `supabase/migrations/20261231000300_cambiar_correo.sql`
+  - [ ] `supabase/migrations/20261231000400_limites_acceso.sql`
+  - [ ] `supabase/migrations/20261231000500_fase5_freemius.sql`
   - **Sin estas, `/panel` muestra un error.** Si una falla diciendo que algo "already exists", ya estaba ejecutada: sigue con la siguiente.
 - [ ] Darte el rol de administrador (cambia el correo): `update public.cuentas set rol = 'admin' where id = (select id from auth.users where email = 'tu@correo.com') returning rol;`
 - [ ] Entrar a `/panel`: pedirá aceptar la privacidad nueva. Probar sueldo, un gasto, un gasto fijo, una meta, una deuda, un cobro y «Descargar Excel».
@@ -60,9 +63,21 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 - [ ] Variables: `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` y una `HUELLA_SECRETA` **nueva**. Sin `ALMACEN_LOCAL` ni `NEXT_PUBLIC_SITE_URL`.
 - [ ] Agregar `https://<tu-sitio>.netlify.app/**` en las Redirect URLs de Supabase y poner esa dirección como Site URL.
 
+### Pagos con Freemius (fase 5, cuando quieras cobrar)
+- [ ] Cuenta en freemius.com, producto **SaaS** y plan Pro con $2.99 al mes y $14.99 al año (pasos en `docs/configurar-servicios.md`, parte 5).
+- [ ] En Netlify, con los valores de Freemius: `FREEMIUS_PRODUCT_ID`, `FREEMIUS_PLAN_ID`, `FREEMIUS_PUBLIC_KEY`, `FREEMIUS_SECRET_KEY`, `FREEMIUS_API_TOKEN` y, solo para probar, `FREEMIUS_SANDBOX=1`.
+- [ ] En Freemius: webhook `https://TU-SITIO/api/freemius/webhook` y regreso del pago `https://TU-SITIO/pro/listo`.
+- [ ] Un pago de prueba (tarjeta 4242 4242 4242 4242) y una cancelación. Contarle a Claude si vuelve con «Estamos confirmando tu pago».
+- [ ] Borrar `FREEMIUS_SANDBOX` antes de cobrar de verdad.
+
+### Copias de seguridad (fase 7)
+- [ ] Generar la frase `COPIA_CLAVE` y guardarla en tu gestor de contraseñas (`docs/copias-de-seguridad.md`).
+- [ ] Crear los secretos `DATABASE_URL` y `COPIA_CLAVE` en GitHub y subir el flujo de ejemplo `.github/workflows/copia-diaria.yml` (está en el mismo documento).
+- [ ] Probar una restauración en un proyecto nuevo de Supabase.
+
 ### Antes de abrir la app al público (no hace falta para probar)
 - [ ] Tu nombre completo en `responsable` (`src/config/sitio.ts`).
-- [ ] Revisión de `/privacidad` por un abogado; luego `revisadaPorAbogado: true`.
+- [ ] Revisión de `/privacidad` por un abogado; luego `revisadaPorAbogado: true`. Debe mencionar a Freemius (cobra y guarda los datos del pago).
 - [ ] Correo propio (SMTP, por ejemplo Resend) en Supabase. Fase 6.
 - [ ] Dominio (Cloudflare Registrar).
 
@@ -77,10 +92,12 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 - El resto (precios, prueba de 14 días, solo USD, mayores de 18) está en `docs/plan.md`.
 
 ## Preguntas abiertas
-- Quien elimina su cuenta y se registra de nuevo recibe otra prueba de 14 días. ¿Se evita? Decidir en la fase 5.
 - **Decidido por Claude, confirmar:** en Gratis se puede seguir marcando cuotas de deudas como pagadas (el plan dice "solo lectura"). Sin eso la app diría para siempre que la cuota está atrasada, porque las deudas siguen contando en el cálculo. Borrar lo propio también se permite siempre.
 - **Decidido por Claude, confirmar:** lo que cobras de «Te deben» se suma al sueldo esperado (no queda "dentro" del sueldo como los demás ingresos), porque es dinero devuelto, no sueldo.
-- Cambiar el correo de la cuenta no está hecho; por ahora se pide por correo.
+- **Sin decidir (a propósito):** quien elimina su cuenta y se registra de nuevo recibe otra prueba de 14 días. Los pagos no lo cambian: la prueba la sigue dando la app al registrarse.
+- **Decidido por Claude, confirmar:** eliminar la cuenta no pide la contraseña (cambiar el correo y la contraseña sí). Agregarlo es fácil si lo quieres.
+- **Decidido por Claude, confirmar:** si una renovación de Pro falla, la persona sigue 3 días en Pro mientras Freemius reintenta. Quien cancela la renovación sigue en Pro hasta la fecha pagada.
+- **Decidido por Claude, confirmar:** pagar durante la prueba de 14 días es posible; Freemius empieza a contar desde el pago (los días de prueba que quedaban no se suman).
 
 ## Notas técnicas
 - Next.js 16: `middleware` ahora se llama `proxy` (`src/proxy.ts`) y `export const dynamic` ya no existe (se usa `connection()`). Antes de cambiar algo de Next, leer `node_modules/next/dist/docs/`.
@@ -91,6 +108,33 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 ---
 
 ## Historial
+
+### 31 dic 2026 (tarde): cambiar el correo, seguridad, copias y Freemius
+Hecho por Claude en la nube, en la rama `nube/fase7-y-freemius` (sin unir a `main`, sin publicar). Probado solo contra el Supabase falso y un Freemius falso. **Nada de esto se probó contra servicios reales.**
+
+**Cambiar el correo** (`/cuenta`, sección «Correo»)
+- Pide el correo nuevo y la contraseña (quien entra solo con Google no tiene contraseña y no se le pide). Supabase envía el enlace; con «Secure email change» (viene activado) hay que confirmar en el correo actual y en el nuevo, y la app explica ese paso.
+- Mientras no se confirma, Mi cuenta muestra el cambio pendiente y se sigue entrando con el correo de siempre.
+- Límite por persona: 5 pedidos por hora. Cambiar la contraseña ahora tiene 10 intentos cada 15 minutos.
+- Plantilla en español `supabase/plantillas/cambiar-correo.html` (para cuando haya correo propio).
+
+**Seguridad (fase 7)**
+- Páginas de la cuenta, panel, admin y acceso: CSP con nonce y `'strict-dynamic'` (el navegador solo corre los scripts de esa visita). Landing y privacidad, que son estáticas, siguen con su CSP. Todas: HSTS de 2 años con subdominios (sin "preload"), `frame-ancestors 'none'` y `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` y `Cross-Origin-Opener-Policy`.
+- Revisión de acciones y rutas. Encontrado y corregido: Supabase ve la IP del servidor de Netlify y no la de cada persona, así que sus límites no frenaban a nadie en particular. Ahora entrar, registrarse, recuperar y reenviar tienen límite propio: 30 intentos cada 10 minutos por persona (huella de la IP) y 10 por correo (huella del correo). No se guardan IPs ni correos.
+- Sin cambios (estaban bien): el panel y el admin exigen sesión y validan todo; las APIs públicas revisan el origen, el tamaño y el límite; Next protege las Server Actions contra envíos desde otras webs.
+- Para decidir: eliminar la cuenta no pide contraseña (ver "Preguntas abiertas"). `/auth/salir` cierra sesión con un enlace (otra web podría cerrarte la sesión, nada más).
+
+**Copias de seguridad**: `scripts/copia-de-seguridad.sh` (pg_dump cifrado con openssl, lee `DATABASE_URL` y `COPIA_CLAVE`) y `scripts/restaurar-copia.sh`. Cómo programarla y restaurar: `docs/copias-de-seguridad.md`. Probada de punta a punta contra un Postgres local de prueba; **sin probar contra Supabase ni en GitHub Actions**.
+
+**Freemius (fase 5)**, apagado hasta que pongas las variables
+- Gratis ve los precios en Mi cuenta (y «Pasar a Pro» en el panel). El pago se abre en Freemius con el correo de la cuenta fijo.
+- `/api/freemius/webhook` revisa la firma, procesa cada aviso una sola vez y le pregunta a la API de Freemius el estado real de la licencia. `/pro/listo` hace lo mismo al volver del pago.
+- Tablas `suscripciones` y `webhook_eventos`. `plan_actual` da Pro con una suscripción vigente. Cancelar la renovación desde Mi cuenta: sigue en Pro hasta la fecha pagada.
+- `/admin` muestra cuántos pagan y los avisos que no encontraron cuenta.
+- **Sin probar contra Freemius real.** Dudas que solo resuelve un pago de prueba: la documentación de Freemius describe la firma del regreso de dos formas (se usó la del ejemplo en PHP, HMAC con la clave secreta) y no muestra todos los campos de un aviso. Si la firma del regreso no coincide, el webhook igual da Pro unos segundos después.
+- Falta: la revisión diaria que corrige avisos perdidos (necesita una tarea programada en Netlify) y mencionar a Freemius en la privacidad.
+
+**Pruebas:** 162 unitarias y 38 de navegador en verde (eran 139 y 26). También se corrigió una carrera en la prueba de «Continuar con Google».
 
 ### 31 dic 2026: Fase 3 completa, Fase 4 (Pro) y panel de administración (fase 6)
 Hecho en local y probado contra un Supabase falso. **Falta ejecutar las migraciones nuevas en el Supabase real** (ver arriba).
