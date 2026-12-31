@@ -299,6 +299,124 @@ describe("Pro (fase 4)", () => {
   });
 });
 
+describe("panel de la referencia", () => {
+  type M = { id: string; tipo: string; monto: number; categoria: string; hora: string; fecha: string; fijo_id: string | null; deuda_id: string | null; cobro_id: string | null };
+  type D = {
+    moneda: string; listo: boolean; sueldo: number; meta_ahorro: number; ahorro_ideal: number;
+    movimientos: M[]; fijos: { id: string; categoria: string }[]; deudas: { id: string; tipo: string; cuotas: number }[];
+    cobros: { id: string; cobrado_en: string | null }[]; metas: { id: string; nota: string }[]; aportes: { id: string; meta_id: string | null; monto: number; nota: string; hora: string }[];
+  };
+  const datos = async () => (await db.query<{ r: D }>("select public.mis_datos() r")).rows[0]!.r;
+  const uno = async <T,>(sql: string, p: unknown[] = []) => (await db.query<{ r: T }>(sql, p)).rows[0]!.r;
+  const vencer = (id: string) => db.exec(`reset role; update public.cuentas set prueba_hasta = now() - interval '1 day' where id = '${id}'`);
+
+  it("ajustes por partes: moneda, ahorro ideal y bienvenida; null deja lo que había", async () => {
+    await comoUsuario(await crearUsuario());
+    expect(await datos()).toMatchObject({ moneda: "USD", listo: false, sueldo: 0, ahorro_ideal: 0 });
+    await db.query("select public.actualizar_ajustes(60000, 5000, null, 'CRC', true)");
+    await db.query("select public.actualizar_ajustes(null, null, 10000, null, null)");
+    expect(await datos()).toMatchObject({ moneda: "CRC", listo: true, sueldo: 60000, meta_ahorro: 5000, ahorro_ideal: 10000 });
+    await expect(db.query("select public.actualizar_ajustes(null, null, null, 'BTC', null)")).rejects.toThrow();
+  });
+  it("movimientos con hora; los pagos usan la categoría del fijo, «Deudas» y «Cobro de deuda»", async () => {
+    await comoUsuario(await crearUsuario());
+    const id = await uno<string>("select public.anotar_movimiento('gasto', 500, 'Comida', ' pan ', '2026-12-10', '08:15') r");
+    const fijo = await uno<string>("select public.crear_fijo('Internet', 2500, 5, 'Servicios', '2026-12-01') r");
+    const deuda = await uno<string>("select public.crear_deuda('Préstamo', 'fija', 4000, null, null, 15, '2026-12-01') r");
+    const cobro = await uno<string>("select public.crear_cobro('Pedro', 2000, '', '2026-12-01') r");
+    await db.query("select public.pagar_compromiso('fijo', $1, '2026-11-05', '12:00')", [fijo]);
+    await db.query("select public.pagar_compromiso('deuda', $1, '2026-12-15', null)", [deuda]);
+    await db.query("select public.pagar_compromiso('deuda', $1, '2027-01-15', null)", [deuda]); // fija: nunca se termina
+    await db.query("select public.marcar_cobrado($1, true, '2026-12-20')", [cobro]);
+    const d = await datos();
+    expect(d.movimientos.find((m) => m.id === id)).toMatchObject({ hora: "08:15", fecha: "2026-12-10" });
+    expect(d.movimientos.map((m) => m.categoria).sort()).toEqual(["Cobro de deuda", "Comida", "Deudas", "Deudas", "Servicios"]);
+    expect(d.movimientos.every((m) => /^\d\d:\d\d$/.test(m.hora))).toBe(true);
+    expect(d.deudas).toMatchObject([{ tipo: "fija", cuotas: 0 }]);
+    expect(d.fijos).toMatchObject([{ categoria: "Servicios" }]);
+  });
+  it("una deuda en cuotas no pasa del total; las cuotas ya pagadas no pasan del total", async () => {
+    await comoUsuario(await crearUsuario());
+    const deuda = await uno<string>("select public.crear_deuda('Celular', 'cuotas', 3000, 2, 9, 10, '2026-12-01') r");
+    await expect(db.query("select public.pagar_compromiso('deuda', $1, '2026-12-10', null)", [deuda])).rejects.toThrow(/ya está pagada/);
+    await expect(db.query("select public.crear_deuda('X', 'cuotas', 3000, null, 0, 10, '2026-12-01')")).rejects.toThrow();
+  });
+  it("ahorro para todas las metas o para una; nunca se retira más de lo guardado", async () => {
+    await comoUsuario(await crearUsuario());
+    expect(await uno<string>("select public.guardar_meta(null, 'Viaje', 50000, 'diciembre') r")).toBe("ok");
+    const meta = (await datos()).metas[0]!.id;
+    await db.query("select public.guardar_ahorro(null, 3000, 'sueldo', '2026-12-10')");
+    await db.query("select public.guardar_ahorro($1, 1000, '', '2026-12-10')", [meta]);
+    await db.query("select public.guardar_ahorro($1, -3500, '', '2026-12-11')", [meta]); // lo general cuenta para la meta
+    await expect(db.query("select public.guardar_ahorro($1, -600, '', '2026-12-11')", [meta])).rejects.toThrow(/retirar más/);
+    await expect(db.query("select public.guardar_ahorro(null, -3001, '', '2026-12-11')")).rejects.toThrow(/retirar más/);
+    const d = await datos();
+    expect(d.metas[0]!.nota).toBe("diciembre");
+    expect(d.aportes.find((a) => a.meta_id === null)).toMatchObject({ monto: 3000, nota: "sueldo" });
+    expect(d.aportes.every((a) => /^\d\d:\d\d$/.test(a.hora))).toBe(true);
+    // Al borrar la meta, lo guardado para ella pasa al fondo general.
+    await db.query("select public.eliminar_dato('meta', $1)", [meta]);
+    expect((await datos()).aportes.map((a) => a.meta_id)).toEqual([null, null, null]);
+  });
+  it("borrar devuelve lo borrado y restaurar lo vuelve a poner con sus enlaces", async () => {
+    await comoUsuario(await crearUsuario());
+    const fijo = await uno<string>("select public.crear_fijo('Luz', 1500, 5, 'Servicios', '2026-12-01') r");
+    const pago = await uno<string>("select public.pagar_compromiso('fijo', $1, '2026-12-05', null) r", [fijo]);
+    const borradoFijo = await uno<Record<string, unknown>>("select public.eliminar_dato('fijo', $1) r", [fijo]);
+    expect(borradoFijo).toMatchObject({ id: fijo, nombre: "Luz", pagos: [pago] });
+    expect(borradoFijo).not.toHaveProperty("usuario_id");
+    expect((await datos()).movimientos[0]!.fijo_id).toBeNull();
+    await db.query("select public.restaurar_dato('fijo', $1)", [borradoFijo]);
+    expect((await datos()).movimientos[0]!.fijo_id).toBe(fijo);
+
+    const borradoMov = await uno<Record<string, unknown>>("select public.eliminar_dato('movimiento', $1) r", [pago]);
+    expect((await datos()).movimientos).toEqual([]);
+    await db.query("select public.restaurar_dato('movimiento', $1)", [borradoMov]);
+    await db.query("select public.restaurar_dato('movimiento', $1)", [borradoMov]); // dos veces no duplica
+    expect((await datos()).movimientos).toMatchObject([{ id: pago, fijo_id: fijo, monto: 1500 }]);
+  });
+  it("restaurar no se apropia de lo ajeno ni enlaza con datos de otra persona", async () => {
+    const [ana, luis] = [await crearUsuario(), await crearUsuario()];
+    await comoUsuario(ana);
+    const mov = await uno<string>("select public.anotar_movimiento('gasto', 500, 'Comida', '', '2026-12-10', null) r");
+    const fijoAna = await uno<string>("select public.crear_fijo('Luz', 1500, 5, 'Servicios', '2026-12-01') r");
+    await comoUsuario(luis);
+    expect(await uno("select public.eliminar_dato('movimiento', $1) r", [mov])).toBeNull();
+    await db.query("select public.restaurar_dato('movimiento', $1)", [{ id: mov, tipo: "gasto", monto: 1, categoria: "x", fecha: "2026-12-10" }]);
+    await db.query("select public.restaurar_dato('movimiento', $1)", [{ tipo: "gasto", monto: 1, categoria: "x", fecha: "2026-12-10", fijo_id: fijoAna }]);
+    expect((await datos()).movimientos).toMatchObject([{ monto: 1, fijo_id: null }]);
+    await comoUsuario(ana);
+    expect((await datos()).movimientos).toMatchObject([{ id: mov, monto: 500 }]);
+  });
+  it("en Gratis: deudas, cobros y metas extra siguen en solo lectura también al restaurar", async () => {
+    const id = await crearUsuario();
+    await comoUsuario(id);
+    const deuda = await uno<string>("select public.crear_deuda('Celular', 'cuotas', 3000, 3, 0, 10, '2026-12-01') r");
+    await db.query("select public.guardar_meta(null, 'Primera', 100, '')");
+    await db.query("select public.guardar_meta(null, 'Segunda', 100, '')");
+    const segunda = (await datos()).metas[1]!.id;
+    await vencer(id);
+    await comoUsuario(id);
+    await expect(db.query("select public.crear_deuda('X', 'fija', 1, null, null, 1, '2026-12-01')")).rejects.toThrow(/solo_pro/);
+    await expect(db.query("select public.crear_cobro('Ana', 1, '', '2026-12-01')")).rejects.toThrow(/solo_pro/);
+    await expect(db.query("select public.guardar_ahorro($1, 100, '', '2026-12-10')", [segunda])).rejects.toThrow(/solo_pro/);
+    await expect(db.query("select public.guardar_meta($1, 'X', 10, '')", [segunda])).rejects.toThrow(/solo_pro/);
+    expect(await uno<string>("select public.guardar_meta(null, 'Tercera', 100, '') r")).toBe("limite");
+    await db.query("select public.guardar_ahorro(null, 100, '', '2026-12-10')"); // el fondo general sí
+    expect(await uno<string>("select public.pagar_compromiso('deuda', $1, '2026-12-10', null) r", [deuda])).toBeTruthy();
+    const borrada = await uno<Record<string, unknown>>("select public.eliminar_dato('deuda', $1) r", [deuda]);
+    await expect(db.query("select public.restaurar_dato('deuda', $1)", [borrada])).rejects.toThrow(/solo_pro/);
+  });
+  it("las funciones nuevas piden sesión y las internas no se pueden llamar", async () => {
+    await db.exec("set role authenticated");
+    await expect(db.query("select public.anotar_movimiento('gasto', 1, 'x', '', '2026-12-10', null)")).rejects.toThrow(/sesión/);
+    await expect(db.query("select public.eliminar_dato('movimiento', gen_random_uuid())")).rejects.toThrow(/sesión/);
+    await expect(db.query("select public.exigir_ahorro_cuadrado(gen_random_uuid())")).rejects.toThrow(/permission denied/);
+    await db.exec("reset role; set role anon");
+    await expect(db.query("select public.restaurar_dato('movimiento', '{}')")).rejects.toThrow(/permission denied/);
+  });
+});
+
 describe("administración (fase 6)", () => {
   const hacerAdmin = (id: string) => db.exec(`reset role; update public.cuentas set rol = 'admin' where id = '${id}'`);
 
