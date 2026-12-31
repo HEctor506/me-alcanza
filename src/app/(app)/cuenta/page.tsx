@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { FormContrasena, FormEliminar, FormNombre } from "@/componentes/acceso/Formularios";
+import { FormContrasena, FormCorreo, FormEliminar, FormNombre } from "@/componentes/acceso/Formularios";
 import { BotonEnviar } from "@/componentes/acceso/Campos";
 import { sitio } from "@/config/sitio";
 import { textoPrueba } from "@/lib/acceso/prueba";
@@ -20,13 +20,16 @@ function Seccion({ id, titulo, children, peligro }: { id: string; titulo: string
 }
 
 /** No exige haber aceptado la privacidad vigente: quien no la acepta debe poder eliminar su cuenta. */
-export default async function MiCuenta() {
-  const usuario = await exigirUsuario("/cuenta");
-  const [cuenta, { data }] = await Promise.all([cuentaActual(), (await clienteSupabase()).auth.getUser()]);
+export default async function MiCuenta({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  await exigirUsuario("/cuenta");
+  const [cuenta, { data }, p] = await Promise.all([cuentaActual(), (await clienteSupabase()).auth.getUser(), searchParams]);
   if (!cuenta || !data.user) redirect("/auth/salir");
 
   const proveedores = new Set(data.user.identities?.map((i) => i.provider));
   const prueba = textoPrueba(cuenta.prueba_hasta);
+  // Del servidor de Supabase y no del token de la sesión: así se ve el correo nuevo apenas se confirma.
+  const correo = data.user.email ?? "";
+  const pendiente = data.user.new_email && data.user.new_email !== correo ? data.user.new_email : null;
 
   return (
     <>
@@ -34,12 +37,24 @@ export default async function MiCuenta() {
 
       <div className="mt-8">
         <Seccion id="t-perfil" titulo="Perfil">
-          <div>
-            <p className="font-semibold">Correo</p>
-            <p className="break-all text-suave">{usuario.correo}</p>
-            {proveedores.has("google") && <p className="mt-1 text-sm text-suave">Conectado con Google.</p>}
-          </div>
+          {proveedores.has("google") && <p className="text-suave">Conectado con Google.</p>}
           <FormNombre nombre={cuenta.nombre} />
+        </Seccion>
+
+        <Seccion id="t-correo" titulo="Correo">
+          {p.correo === "cambiado" && !pendiente && <p role="status" className="font-semibold text-turquesa">Listo: cambiamos tu correo.</p>}
+          <div>
+            <p className="font-semibold">Tu correo</p>
+            <p className="break-all text-suave">{correo}</p>
+          </div>
+          {pendiente && (
+            <div role="status" className="rounded-2xl bg-noche p-4">
+              <p>Falta confirmar el cambio a <strong className="break-all">{pendiente}</strong>. Abre el enlace que te enviamos.</p>
+              <p className="mt-1 text-sm text-suave">Mientras no lo confirmes, sigues entrando con tu correo actual.</p>
+            </div>
+          )}
+          {proveedores.has("google") && <p className="text-sm text-suave">Si cambias el correo, puedes seguir entrando con el mismo Google.</p>}
+          <FormCorreo tieneContrasena={proveedores.has("email")} />
         </Seccion>
 
         <Seccion id="t-plan" titulo="Plan">

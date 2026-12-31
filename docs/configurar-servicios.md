@@ -28,7 +28,8 @@ Los nombres de los botones pueden cambiar un poco. Haz las partes en orden: con 
    - Cuando conectes tu correo propio, en **Authentication → Emails → Templates** pega cada archivo en "Message body":
      - **Confirm sign up**: asunto `Confirma tu correo para ¿Me alcanza?`, cuerpo `supabase/plantillas/confirmar-registro.html`
      - **Reset password**: asunto `Crea una contraseña nueva`, cuerpo `supabase/plantillas/recuperar-contrasena.html`
-8. **Authentication → Sign In / Providers → Email**: deja activado **Confirm email** y pon **Minimum password length** en 8.
+     - **Change email address**: asunto `Confirma el cambio de correo en ¿Me alcanza?`, cuerpo `supabase/plantillas/cambiar-correo.html`
+8. **Authentication → Sign In / Providers → Email**: deja activado **Confirm email** y pon **Minimum password length** en 8. Deja activado también **Secure email change**: al cambiar el correo, la persona confirma en el correo actual y en el nuevo (la app ya explica ese paso).
 
 Reinicia `npm run dev` después de cambiar `.env.local`.
 

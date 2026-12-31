@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useActionState, useId } from "react";
 import {
-  aceptarPrivacidad, cambiarContrasena, cambiarNombre, confirmarEnlace, eliminarCuenta, entrar, guardarNuevaContrasena,
+  aceptarPrivacidad, cambiarContrasena, cambiarCorreo, cambiarNombre, confirmarEnlace, eliminarCuenta, entrar, guardarNuevaContrasena,
   recuperar, reenviarConfirmacion, registrarse, type Estado,
 } from "@/lib/servidor/acciones-acceso";
 import { LARGO_CONTRASENA } from "@/lib/validacion";
@@ -98,6 +98,7 @@ export function FormRecuperar() {
 export function FormConfirmar({ datos, boton }: { datos: Record<string, string>; boton: string }) {
   const id = useId();
   const [estado, accion] = useActionState(confirmarEnlace, undefined);
+  if (estado?.aviso === "falta_otro_correo") return <FaltaOtroCorreo />;
   return (
     <form action={accion} className="space-y-4">
       {Object.entries(datos).map(([k, v]) => <input key={k} type="hidden" name={k} value={v} />)}
@@ -108,6 +109,16 @@ export function FormConfirmar({ datos, boton }: { datos: Record<string, string>;
         <BotonEnviar enviando="Confirmando…">{boton}</BotonEnviar>
       )}
     </form>
+  );
+}
+
+/** Con "Secure email change" de Supabase llega un enlace al correo actual y otro al nuevo: hay que abrir los dos. */
+export function FaltaOtroCorreo() {
+  return (
+    <Aviso titulo="Falta un paso">
+      <p>Listo con este correo. Ahora abre el enlace que te enviamos al otro (al actual o al nuevo, el que te falte).</p>
+      <p className="text-suave">El cambio se hace cuando confirmes los dos. Mientras tanto sigues entrando con tu correo de siempre.</p>
+    </Aviso>
   );
 }
 
@@ -156,6 +167,32 @@ export function FormNombre({ nombre }: { nombre: string | null }) {
       <MensajeError id={`${id}-e`} texto={estado?.error} />
       <Guardado estado={estado} />
       <BotonEnviar enviando="Guardando…" className="boton">Guardar nombre</BotonEnviar>
+    </form>
+  );
+}
+
+export function FormCorreo({ tieneContrasena }: { tieneContrasena: boolean }) {
+  const id = useId();
+  const [estado, accion] = useActionState(cambiarCorreo, undefined);
+  if (estado?.aviso === "correo_enviado" && estado.correo) {
+    return (
+      <Aviso titulo="Revisa tu correo nuevo">
+        <p>Te enviamos un enlace a <strong className="break-all">{estado.correo}</strong>. El cambio se hace cuando lo abras.</p>
+        <p className="text-suave">Si también te llega un enlace a tu correo actual, ábrelo: por seguridad a veces hay que confirmar en los dos.</p>
+        <p className="text-suave">Si no llega en unos minutos, busca en spam o en promociones.</p>
+      </Aviso>
+    );
+  }
+  return (
+    <form action={accion} className="space-y-3" noValidate>
+      <Campo etiqueta="Correo nuevo" name="correo" type="email" autoComplete="email" inputMode="email" required maxLength={254}
+        defaultValue={estado?.valores?.correo} invalido={estado?.campo === "correo"} idError={`${id}-e`} />
+      {tieneContrasena && (
+        <CampoContrasena etiqueta="Tu contraseña" ayuda="Para confirmar que eres tú." name="actual" autoComplete="current-password" required
+          invalido={estado?.campo === "actual"} idError={`${id}-e`} />
+      )}
+      <MensajeError id={`${id}-e`} texto={estado?.error} />
+      <BotonEnviar enviando="Enviando…" className="boton">Cambiar correo</BotonEnviar>
     </form>
   );
 }

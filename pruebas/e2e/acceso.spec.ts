@@ -16,7 +16,7 @@ test.afterEach(({ page }) => expect((page as unknown as { errores: string[] }).e
 const correoNuevo = () => `cuenta-${Date.now()}-${Math.floor(Math.random() * 1e6)}@correo.com`;
 const CONTRASENA = "una-clave-larga-1";
 
-async function ultimoEnlace(request: APIRequestContext, correo: string, tipo: "signup" | "recovery") {
+async function ultimoEnlace(request: APIRequestContext, correo: string, tipo: "signup" | "recovery" | "email_change") {
   let enlace: string | undefined;
   await expect.poll(async () => {
     const lista = (await (await request.get(`${SUPABASE}/_pruebas/correos?correo=${encodeURIComponent(correo)}`)).json()) as { tipo: string; enlace: string }[];
@@ -135,6 +135,9 @@ test("Google: pide edad y privacidad la primera vez y luego entra directo", asyn
   await expect(page.getByText("Conectado con Google.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Crear contraseña" })).toBeVisible();
   await expect(page.getByLabel("Contraseña actual")).toHaveCount(0);
+  // Cambiar el correo tampoco pide contraseña si nunca creó una.
+  await expect(page.getByLabel("Correo nuevo")).toBeVisible();
+  await expect(page.getByLabel("Tu contraseña")).toHaveCount(0);
 });
 
 test("recuperar la contraseña con el enlace del correo", async ({ page, request }) => {
@@ -200,6 +203,69 @@ test("mi cuenta: nombre, contraseña y eliminar la cuenta", async ({ page, reque
   await expect(page.locator("form [role=alert]")).toContainText("Correo o contraseña incorrectos");
 });
 
+test("cambiar el correo: pide la contraseña, se confirma en los dos correos y se entra con el nuevo", async ({ page, request }) => {
+  const correo = await crearCuenta(page, request);
+  const nuevo = correoNuevo();
+  const ocupado = correoNuevo();
+  await request.post(`${SUPABASE}/auth/v1/signup`, { data: { email: ocupado, password: CONTRASENA } });
+  await page.goto("/cuenta");
+  const seccion = page.getByRole("region", { name: "Correo" });
+  await expect(seccion.getByText(correo)).toBeVisible();
+  const boton = seccion.getByRole("button", { name: "Cambiar correo" });
+  const alerta = seccion.locator("[role=alert]");
+  const pedir = async (c: string, contrasena: string) => {
+    await seccion.getByLabel("Correo nuevo").fill(c);
+    await seccion.getByLabel("Tu contraseña").fill(contrasena);
+    await boton.click();
+  };
+
+  await pedir("ana@", CONTRASENA);
+  await expect(alerta).toContainText("Escribe un correo completo");
+  await expect(seccion.getByLabel("Correo nuevo")).toHaveValue("ana@"); // no borra lo escrito
+  await pedir(correo.toUpperCase(), CONTRASENA);
+  await expect(alerta).toContainText("Ese ya es el correo de tu cuenta");
+  await pedir(nuevo, "no-es-esta");
+  await expect(alerta).toContainText("La contraseña no es correcta");
+  await pedir(ocupado, CONTRASENA);
+  await expect(alerta).toContainText("Ese correo ya tiene una cuenta");
+  await pedir(nuevo, CONTRASENA);
+  await expect(seccion.getByText("Revisa tu correo nuevo")).toBeVisible();
+  await expect(seccion.getByText(nuevo).first()).toBeVisible();
+
+  // Hasta confirmar, la cuenta sigue con el correo de siempre y avisa lo pendiente.
+  await page.goto("/cuenta");
+  await expect(page.getByText(`Falta confirmar el cambio a ${nuevo}`)).toBeVisible();
+  await expect(seccion.getByText(correo)).toBeVisible();
+
+  // "Secure email change": un enlace al correo nuevo y otro al actual.
+  await page.goto(await ultimoEnlace(request, nuevo, "email_change"));
+  await expect(page.getByRole("heading", { name: "Confirma el cambio de correo" })).toBeVisible();
+  await page.getByRole("button", { name: "Confirmar el cambio" }).click();
+  await expect(page.getByText("Falta un paso")).toBeVisible();
+  await page.goto(await ultimoEnlace(request, correo, "email_change"));
+  await page.getByRole("button", { name: "Confirmar el cambio" }).click();
+  await expect(page).toHaveURL(/\/cuenta\?correo=cambiado$/);
+  await expect(page.getByText("Listo: cambiamos tu correo.")).toBeVisible();
+  await expect(seccion.getByText(nuevo)).toBeVisible();
+  await expect(page.getByText("Falta confirmar el cambio")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click();
+  await page.goto("/entrar");
+  await entrarCon(page, correo);
+  await expect(page.locator("form [role=alert]")).toContainText("Correo o contraseña incorrectos");
+  await entrarCon(page, nuevo);
+  await expect(page).toHaveURL(/\/panel$/);
+
+  // Límite: 5 pedidos por hora por persona (ya van 3: contraseña mala, correo ocupado y el bueno).
+  await page.goto("/cuenta");
+  for (let i = 0; i < 2; i++) {
+    await pedir(correoNuevo(), "no-es-esta");
+    await expect(alerta).toContainText("La contraseña no es correcta");
+  }
+  await pedir(correoNuevo(), CONTRASENA);
+  await expect(alerta).toContainText("Ya pediste varios cambios de correo");
+});
+
 test("enlaces de correo incompletos o vencidos", async ({ page }) => {
   await page.goto("/auth/confirmar");
   await expect(page.getByRole("heading", { name: "Este enlace ya no sirve" })).toBeVisible();
@@ -208,6 +274,9 @@ test("enlaces de correo incompletos o vencidos", async ({ page }) => {
   await page.goto("/auth/confirmar?token_hash=pkce_inventado123&type=email");
   await page.getByRole("button", { name: "Confirmar mi correo" }).click();
   await expect(page.locator("form [role=alert]")).toContainText("venció o ya se usó");
+  // Cambio de correo con las plantillas de fábrica: el primer enlace vuelve sin código y con un mensaje.
+  await page.goto("/auth/confirmar?type=email_change&message=Confirmation+link+accepted");
+  await expect(page.getByText("Falta un paso")).toBeVisible();
 });
 
 test.describe("dentro de TikTok", () => {
@@ -241,7 +310,8 @@ test("accesibilidad y ancho de las pantallas de acceso", async ({ page, request 
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations.map((v) => [ruta, v.id, v.nodes.map((n) => n.target)])).toEqual([]);
   };
-  for (const ruta of ["/entrar", "/registro", "/recuperar", "/auth/confirmar?token_hash=pkce_abcdefgh&type=email", "/cuenta-eliminada"]) await revisar(ruta);
+  for (const ruta of ["/entrar", "/registro", "/recuperar", "/auth/confirmar?token_hash=pkce_abcdefgh&type=email",
+    "/auth/confirmar?type=email_change&message=ok", "/cuenta-eliminada"]) await revisar(ruta);
   await crearCuenta(page, request);
   for (const ruta of ["/panel", "/cuenta"]) await revisar(ruta);
 });

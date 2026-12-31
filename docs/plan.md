@@ -53,5 +53,4 @@ Ya existen todas salvo `suscripciones` y `webhook_eventos` (fase 5). La fase 3 a
 - Revisión legal de la privacidad (ya cubre cuentas, como borrador).
 - Correo propio (SMTP) en Supabase antes de abrir el registro: el de fábrica solo envía al equipo y pocos por hora.
 - Dominio.
-- Cambiar el correo de la cuenta: no está en la fase 2; por ahora se pide por correo.
 - Quien elimina su cuenta y se registra de nuevo recibe otra prueba de 14 días. Decidir en la fase 5 si se evita.

@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FormConfirmar } from "@/componentes/acceso/Formularios";
+import { FaltaOtroCorreo, FormConfirmar } from "@/componentes/acceso/Formularios";
 import { leerParametro, Tarjeta, type Parametros } from "@/componentes/acceso/Tarjeta";
 
 export const metadata: Metadata = { title: "Confirmar", referrer: "no-referrer" };
 
 const TEXTOS: Record<string, { titulo: string; bajada: string; boton: string }> = {
   recovery: { titulo: "Crea una contraseña nueva", bajada: "Toca el botón para continuar.", boton: "Continuar" },
-  email_change: { titulo: "Confirma tu correo nuevo", bajada: "Toca el botón para terminar el cambio.", boton: "Confirmar el cambio" },
+  email_change: { titulo: "Confirma el cambio de correo", bajada: "Toca el botón para continuar.", boton: "Confirmar el cambio" },
   email: { titulo: "Confirma tu correo", bajada: "Toca el botón para activar tu cuenta.", boton: "Confirmar mi correo" },
 };
 
@@ -20,6 +20,14 @@ export default async function Confirmar({ searchParams }: { searchParams: Parame
   );
   const t = TEXTOS[tipo] ?? TEXTOS.email!;
 
+  // Cambio de correo con las plantillas de fábrica: el primer enlace que se abre vuelve con un mensaje y sin código.
+  if (tipo === "email_change" && leerParametro(p.message) && !datos.token_hash && !datos.code && !leerParametro(p.error_code)) {
+    return (
+      <Tarjeta titulo="Confirma el cambio de correo">
+        <FaltaOtroCorreo />
+      </Tarjeta>
+    );
+  }
   // Supabase devuelve aquí los errores del enlace (por ejemplo, si ya se usó).
   if (leerParametro(p.error_code) || (!datos.token_hash && !datos.code)) {
     return (

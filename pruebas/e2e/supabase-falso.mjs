@@ -34,8 +34,8 @@ async function rpc(funcion, argumentos, rol, sub) {
 }
 
 // ---------- Auth ----------
-const usuarios = new Map(); // id → { id, email, password, confirmado, meta, proveedores, creado }
-const enlaces = new Map(); // token_hash → { id, tipo }
+const usuarios = new Map(); // id → { id, email, password, confirmado, meta, proveedores, creado, cambio? }
+const enlaces = new Map(); // token_hash → { id, tipo, lado? }
 const sesiones = new Map(); // refresh_token → { id, sesion }
 const sesionesVivas = new Set();
 const codigos = new Map(); // código de Google → { id, reto }
@@ -64,6 +64,7 @@ function comoUsuario(u) {
     app_metadata: { provider: u.proveedores[0], providers: u.proveedores }, user_metadata: u.meta,
     identities: u.proveedores.map((p) => ({ identity_id: randomUUID(), id: u.id, user_id: u.id, provider: p, identity_data: { sub: u.id, email: u.email }, email: u.email, created_at: fecha, updated_at: fecha, last_sign_in_at: fecha })),
     created_at: fecha, updated_at: fecha, is_anonymous: false,
+    ...(u.cambio ? { new_email: u.cambio.email, email_change_sent_at: new Date(u.cambio.enviado).toISOString() } : {}),
   };
 }
 
@@ -84,11 +85,14 @@ async function crearUsuario(email, password, meta, proveedor, confirmado) {
   return u;
 }
 
-function enviarCorreo(u, tipo, redirect) {
+// Como las plantillas propias (supabase/plantillas/): el enlace lleva token_hash y type a la dirección de regreso.
+function enviarCorreo(u, tipo, redirect, { a = u.email, lado } = {}) {
   const token = "pkce_" + randomBytes(12).toString("hex");
-  enlaces.set(token, { id: u.id, tipo });
-  const base = redirect || "http://localhost";
-  correos.push({ correo: u.email, tipo, enlace: `${base}?token_hash=${token}&type=${tipo === "signup" ? "email" : tipo}` });
+  enlaces.set(token, { id: u.id, tipo, lado });
+  const enlace = new URL(redirect || "http://localhost");
+  enlace.searchParams.set("token_hash", token);
+  enlace.searchParams.set("type", tipo === "signup" ? "email" : tipo);
+  correos.push({ correo: a, tipo, enlace: enlace.toString() });
 }
 
 const buscarPorCorreo = (email) => [...usuarios.values()].find((u) => u.email === String(email ?? "").toLowerCase());
@@ -115,6 +119,16 @@ async function auth(metodo, ruta, query, cuerpo, cabeceras) {
     if (!e) return error(403, "otp_expired", "Email link is invalid or has expired");
     enlaces.delete(cuerpo.token_hash);
     const u = usuarios.get(e.id);
+    if (!u) return error(403, "otp_expired", "Email link is invalid or has expired");
+    if (e.tipo === "email_change") {
+      // "Secure email change" (lo que trae Supabase de fábrica): hay que confirmar en el correo actual y en el nuevo.
+      if (!u.cambio || u.cambio.email !== e.lado?.email) return error(403, "otp_expired", "Email link is invalid or has expired");
+      u.cambio.confirmados.add(e.lado.de);
+      if (u.cambio.confirmados.size < 2) return { estado: 200, cuerpo: { msg: "Confirmation link accepted. Please proceed to confirm link sent to the other email", code: 200 } };
+      u.email = u.cambio.email;
+      u.cambio = undefined;
+      await db.query("update auth.users set email = $1 where id = $2", [u.email, u.id]);
+    }
     u.confirmado = true;
     return { estado: 200, cuerpo: nuevaSesion(u) };
   }
@@ -162,6 +176,18 @@ async function auth(metodo, ruta, query, cuerpo, cabeceras) {
       if (cuerpo.password === u.password) return error(422, "same_password", "New password should be different from the old password.");
       u.password = cuerpo.password;
       if (!u.proveedores.includes("email")) u.proveedores.push("email");
+    }
+    if (metodo === "PUT" && cuerpo.email) {
+      const nuevo = String(cuerpo.email).toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(nuevo)) return error(400, "email_address_invalid", "Email address is invalid");
+      if (buscarPorCorreo(nuevo)) return error(422, "email_exists", "A user with this email address has already been registered");
+      // Como Supabase: un pedido nuevo reemplaza al anterior y sus enlaces dejan de servir.
+      if (nuevo !== u.email) {
+        u.cambio = { email: nuevo, enviado: Date.now(), confirmados: new Set() };
+        const redirect = query.get("redirect_to");
+        enviarCorreo(u, "email_change", redirect, { a: u.email, lado: { email: nuevo, de: "actual" } });
+        enviarCorreo(u, "email_change", redirect, { a: nuevo, lado: { email: nuevo, de: "nuevo" } });
+      }
     }
     return { estado: 200, cuerpo: comoUsuario(u) };
   }

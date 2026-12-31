@@ -31,6 +31,8 @@ const MENSAJES: Record<string, string> = {
   email_address_invalid: "Ese correo no es válido. Revisa que esté bien escrito.",
   user_banned: `Esta cuenta está suspendida. Escríbenos a ${sitio.correo}.`,
   reauthentication_needed: "Por seguridad, cierra sesión, vuelve a entrar y repite el cambio.",
+  email_exists: "Ese correo ya tiene una cuenta en ¿Me alcanza?. Usa otro.",
+  email_address_not_authorized: `Por ahora no podemos enviar correos a esa dirección. Escríbenos a ${sitio.correo} y lo cambiamos por ti.`,
 };
 const FALLO = "Algo falló. Intenta de nuevo en un momento.";
 const CONTRASENA_CORTA = `La contraseña debe tener al menos ${LARGO_CONTRASENA.min} caracteres.`;
@@ -130,6 +132,8 @@ async function recuperarSinRecordar(fd: FormData): Promise<Estado> {
   return { aviso: "enviado", correo: r.data.correo };
 }
 
+const CORREO_CAMBIADO = "/cuenta?correo=cambiado";
+
 /** Enlace de los correos. Se confirma con un botón y no al abrir la página: así los antivirus del correo no gastan el enlace. */
 export async function confirmarEnlace(_: Estado, fd: FormData): Promise<Estado> {
   const codigo = texto(fd, "code");
@@ -138,14 +142,19 @@ export async function confirmarEnlace(_: Estado, fd: FormData): Promise<Estado> 
   try {
     const supabase = await clienteSupabase();
     if (enlace.success) {
-      const { error } = await supabase.auth.verifyOtp({ token_hash: enlace.data.token_hash, type: enlace.data.type });
+      const { data, error } = await supabase.auth.verifyOtp({ token_hash: enlace.data.token_hash, type: enlace.data.type });
       if (error) return { error: traducir("confirmar", error) };
       if (enlace.data.type === "recovery") destino = "/nueva-contrasena";
-      if (enlace.data.type === "email_change") destino = "/cuenta";
+      if (enlace.data.type === "email_change") {
+        // Con "Secure email change" hay un enlace en cada correo: el primero que se abre no termina el cambio.
+        if (!data.session) return { aviso: "falta_otro_correo" };
+        destino = CORREO_CAMBIADO;
+      }
     } else if (/^[A-Za-z0-9_-]{8,200}$/.test(codigo)) {
       // Plantillas de correo sin personalizar: Supabase ya verificó y manda un código de un solo uso.
       const { error } = await supabase.auth.exchangeCodeForSession(codigo);
       if (error) return { error: "Abre el enlace en el mismo navegador donde lo pediste, o pide uno nuevo." };
+      if (texto(fd, "type") === "email_change") destino = CORREO_CAMBIADO;
     } else {
       return { error: "Este enlace está incompleto. Ábrelo de nuevo desde el correo." };
     }
@@ -206,13 +215,11 @@ export async function cambiarContrasena(_: Estado, fd: FormData): Promise<Estado
     const { data } = await supabase.auth.getUser();
     const usuario = data.user;
     if (!usuario?.email) return { error: "Tu sesión terminó. Vuelve a entrar." };
+    const limite = await limiteCuenta(supabase, "contrasena");
+    if (limite) return limite;
     // Si ya tiene contraseña, se pide la actual: alguien con el celular desbloqueado no debería poder cambiarla.
-    if (usuario.identities?.some((i) => i.provider === "email")) {
-      const actual = texto(fd, "actual");
-      const { error } = actual
-        ? await supabase.auth.signInWithPassword({ email: usuario.email, password: actual })
-        : { error: { code: "invalid_credentials" } };
-      if (error) return { error: "La contraseña actual no es correcta.", campo: "actual" };
+    if (tieneContrasena(usuario) && !(await contrasenaCorrecta(supabase, usuario.email, texto(fd, "actual")))) {
+      return { error: "La contraseña actual no es correcta.", campo: "actual" };
     }
     const { error } = await supabase.auth.updateUser({ password: r.data.contrasena });
     if (error) return { error: traducir("cambiar-contrasena", error), campo: "contrasena" };
@@ -221,6 +228,62 @@ export async function cambiarContrasena(_: Estado, fd: FormData): Promise<Estado
   }
   revalidatePath("/cuenta");
   return { aviso: "Contraseña cambiada." };
+}
+
+/**
+ * Pide el cambio de correo. Supabase envía un enlace al correo nuevo (y, con "Secure email change", otro al
+ * actual); el cambio se hace al confirmar. Hasta entonces la persona sigue entrando con su correo de siempre.
+ */
+async function cambiarCorreoSinRecordar(fd: FormData): Promise<Estado> {
+  const r = esquemaCorreo.safeParse({ correo: texto(fd, "correo") });
+  if (!r.success) return { error: "Escribe un correo completo, como nombre@correo.com.", campo: "correo" };
+  const correo = r.data.correo;
+  try {
+    const supabase = await clienteSupabase();
+    const { data } = await supabase.auth.getUser();
+    const usuario = data.user;
+    if (!usuario?.email) return { error: "Tu sesión terminó. Vuelve a entrar." };
+    if (correo === usuario.email.toLowerCase()) return { error: "Ese ya es el correo de tu cuenta.", campo: "correo" };
+    // Antes de revisar la contraseña: así el límite también frena a quien intenta adivinarla.
+    const limite = await limiteCuenta(supabase, "correo");
+    if (limite) return limite;
+    // Quien cambia el correo se queda con la cuenta: se pide la contraseña, como para cambiarla.
+    if (tieneContrasena(usuario) && !(await contrasenaCorrecta(supabase, usuario.email, texto(fd, "actual")))) {
+      return { error: "La contraseña no es correcta.", campo: "actual" };
+    }
+    const { error } = await supabase.auth.updateUser(
+      { email: correo },
+      { emailRedirectTo: `${await origenPeticion()}/auth/confirmar?type=email_change` },
+    );
+    if (error) return { error: traducir("cambiar-correo", error), campo: error.code === "email_exists" || error.code === "email_address_invalid" ? "correo" : undefined };
+  } catch (e) {
+    return fallo("cambiar-correo", e);
+  }
+  revalidatePath("/cuenta");
+  return { aviso: "correo_enviado", correo };
+}
+
+type Cliente = Awaited<ReturnType<typeof clienteSupabase>>;
+type UsuarioAuth = { identities?: { provider: string }[] | null };
+
+const tieneContrasena = (u: UsuarioAuth) => Boolean(u.identities?.some((i) => i.provider === "email"));
+
+async function contrasenaCorrecta(supabase: Cliente, correo: string, contrasena: string): Promise<boolean> {
+  if (!contrasena || contrasena.length > LARGO_CONTRASENA.max) return false;
+  const { error } = await supabase.auth.signInWithPassword({ email: correo, password: contrasena });
+  return !error;
+}
+
+/** Límite por persona de "Mi cuenta" (ver la migración cambiar_correo). Devuelve el error a mostrar, o nada. */
+async function limiteCuenta(supabase: Cliente, accion: "correo" | "contrasena"): Promise<Estado> {
+  const { data, error } = await supabase.rpc("consumir_limite_cuenta", { p_accion: accion });
+  if (error) throw new Error(`consumir_limite_cuenta: ${error.code ?? "sin código"}`);
+  if (data === false) {
+    return { error: accion === "correo"
+      ? "Ya pediste varios cambios de correo. Espera una hora y prueba de nuevo."
+      : "Hubo muchos intentos. Espera 15 minutos y prueba de nuevo." };
+  }
+  return undefined;
 }
 
 export async function cerrarSesion(fd: FormData): Promise<void> {
@@ -255,3 +318,4 @@ export async function entrar(_: Estado, fd: FormData) { return recordar(fd, awai
 export async function recuperar(_: Estado, fd: FormData) { return recordar(fd, await recuperarSinRecordar(fd)); }
 export async function aceptarPrivacidad(_: Estado, fd: FormData) { return recordar(fd, await aceptarPrivacidadSinRecordar(fd)); }
 export async function cambiarNombre(_: Estado, fd: FormData) { return recordar(fd, await cambiarNombreSinRecordar(fd)); }
+export async function cambiarCorreo(_: Estado, fd: FormData) { return recordar(fd, await cambiarCorreoSinRecordar(fd)); }

@@ -1,0 +1,11 @@
+<!-- Supabase → Authentication → Emails → "Change email address". Asunto: Confirma el cambio de correo en ¿Me alcanza? -->
+<!-- La app pide el cambio con la dirección de regreso /auth/confirmar?type=email_change: por eso aquí va "&" y no "?". -->
+<div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#0b1433">
+  <h1 style="font-size:24px;margin:0 0 16px">Confirma el cambio de correo</h1>
+  <p style="font-size:16px;line-height:1.5">Pediste cambiar el correo de tu cuenta de ¿Me alcanza? de <strong>{{ .Email }}</strong> a <strong>{{ .NewEmail }}</strong>.</p>
+  <p style="margin:28px 0">
+    <a href="{{ .RedirectTo }}&token_hash={{ .TokenHash }}"
+       style="background:#f7e463;color:#0b1433;font-weight:800;text-decoration:none;padding:14px 24px;border-radius:12px;display:inline-block">Confirmar el cambio</a>
+  </p>
+  <p style="font-size:14px;line-height:1.5;color:#4a5280">Si te llega este correo a las dos direcciones, confirma en las dos. Si no pediste el cambio, no toques el botón y cambia tu contraseña.</p>
+</div>

@@ -333,3 +333,29 @@ describe("administración (fase 6)", () => {
     expect(dias).toBeLessThanOrEqual(30);
   });
 });
+
+describe("mi cuenta: cambiar el correo y la contraseña", () => {
+  const consumir = async (accion: string) => (await db.query<{ r: boolean }>("select public.consumir_limite_cuenta($1) r", [accion])).rows[0]!.r;
+
+  it("5 pedidos de cambio de correo por hora y 10 intentos de contraseña cada 15 minutos, por persona", async () => {
+    const [ana, beto] = [await crearUsuario(), await crearUsuario()];
+    await comoUsuario(ana);
+    const correo: boolean[] = [];
+    for (let i = 0; i < 6; i++) correo.push(await consumir("correo"));
+    expect(correo).toEqual([true, true, true, true, true, false]);
+    const contrasena: boolean[] = [];
+    for (let i = 0; i < 11; i++) contrasena.push(await consumir("contrasena"));
+    expect(contrasena.slice(0, 10).every(Boolean)).toBe(true);
+    expect(contrasena[10]).toBe(false);
+    // La cuota es de cada persona: la de Ana no frena a Beto.
+    await comoUsuario(beto);
+    expect(await consumir("correo")).toBe(true);
+  });
+  it("sin sesión o con una acción inventada no se puede", async () => {
+    await expect(consumir("correo")).rejects.toThrow(/sesión|permission denied/);
+    await comoUsuario(await crearUsuario());
+    await expect(consumir("otra")).rejects.toThrow(/desconocida/);
+    await db.exec("reset role; set role anon");
+    await expect(consumir("correo")).rejects.toThrow(/permission denied/);
+  });
+});
