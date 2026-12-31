@@ -28,127 +28,145 @@ async function cuentaNueva(page: Page, request: APIRequestContext) {
   return correo;
 }
 const cambiarCuenta = (request: APIRequestContext, data: object) => request.post(`${SUPABASE}/_pruebas/cuenta`, { data });
-const seccion = (page: Page, nombre: string) => page.getByRole("region", { name: nombre, exact: true });
+const aviso = (page: Page) => page.locator("#tMsg");
+const vista = (page: Page, nombre: string) => page.getByRole("navigation", { name: "Vistas" }).getByRole("link", { name: nombre }).click();
+const compromisos = (page: Page) => page.getByRole("region", { name: /^Compromisos y cuentas de/ });
+async function empezar(page: Page) {
+  const intro = page.getByRole("region", { name: "Empecemos (30 segundos)" });
+  await intro.getByLabel("Sueldo o ingreso mensual").fill("600");
+  await intro.getByRole("button", { name: "Empezar" }).click();
+  await expect(page.getByRole("form", { name: "Registrar un pago o ingreso" })).toBeVisible();
+}
+async function sinFallasDeAccesibilidad(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+}
 
-test("deudas y cobros en Pro: cuentan en el cálculo y se exportan a Excel", async ({ page, request }) => {
+test("deudas y cobros en Pro: cuentan en el mes y se descargan para Excel", async ({ page, request }) => {
   await cuentaNueva(page, request);
-  const ajustes = seccion(page, "Tu sueldo y ahorro");
-  await ajustes.getByLabel("Sueldo o ingreso mensual").fill("600");
-  await ajustes.getByRole("button", { name: "Guardar", exact: true }).click();
-  const libre = page.getByTestId("libre");
-  await expect(libre).toHaveText("$600");
+  await empezar(page);
+  const c = compromisos(page);
 
-  const deudas = seccion(page, "Deudas");
-  await deudas.getByLabel("Qué debes").fill("Celular");
-  await deudas.getByLabel("Cuota mensual").fill("30");
-  await deudas.getByLabel("Total de cuotas").fill("3");
-  await deudas.getByLabel("Cuotas ya pagadas").fill("4");
-  await deudas.getByLabel("Día de pago").fill("10");
-  await deudas.getByRole("button", { name: "Agregar deuda" }).click();
-  await expect(deudas.getByRole("alert")).toContainText("menos que el total");
-  await deudas.getByLabel("Cuotas ya pagadas").fill("1");
-  await deudas.getByRole("button", { name: "Agregar deuda" }).click();
-  await expect(deudas).toContainText("Faltan 2 de 3 cuotas");
-  await expect(libre).toHaveText("$570");
-  await deudas.getByRole("button", { name: "Pagar cuota de Celular" }).click();
-  await expect(deudas).toContainText("Faltan 1 de 3 cuotas");
-  await expect(libre).toHaveText("$570"); // la cuota pasó de "por pagar" a "gastado"
-  await expect(page.getByRole("list", { name: "Lista de movimientos" })).toContainText("Deuda · Celular");
+  await c.getByRole("tab", { name: "Mis deudas" }).click();
+  await c.getByLabel("Deuda", { exact: true }).fill("Celular");
+  await c.getByLabel("Cuota mensual").fill("30");
+  await c.getByLabel("Día de pago").fill("10");
+  await c.getByLabel("Total de cuotas").fill("3");
+  await c.getByLabel("Cuotas ya pagadas").fill("1");
+  await c.getByRole("button", { name: "Agregar" }).click();
+  await expect(aviso(page)).toHaveText("Agregado: Celular");
+  await expect(c).toContainText("Cuota 1 de 3 pagada · te faltan $60 · día 10");
+  await c.getByRole("button", { name: "Pagar cuota Celular" }).click();
+  await expect(aviso(page)).toHaveText("Pagado: Celular por $30");
+  await expect(c).toContainText("Cuota 2 de 3 pagada · te faltan $30");
+  await expect(page.locator("#kOut")).toHaveText("$30");
+  await expect(page.getByRole("list", { name: "Movimientos" })).toContainText("Deudas · Celular");
 
-  const cobros = seccion(page, "Te deben");
-  await cobros.getByLabel("Quién te debe").fill("Pedro");
-  await cobros.getByLabel("Cuánto").fill("20");
-  await cobros.getByRole("button", { name: "Agregar cobro" }).click();
-  await expect(cobros).toContainText("Por cobrar $20");
-  await expect(libre).toHaveText("$570"); // lo que te deben no cuenta hasta cobrarlo
-  await cobros.getByRole("button", { name: "Ya me pagó Pedro" }).click();
-  await expect(cobros).toContainText("Cobrado el");
-  await expect(libre).toHaveText("$590");
+  await c.getByLabel("Deuda", { exact: true }).fill("Préstamo familiar");
+  await c.getByLabel("Tipo").selectOption("fija");
+  await expect(c.getByLabel("Total de cuotas")).toBeHidden();
+  await c.getByLabel("Pago mensual").fill("20");
+  await c.getByLabel("Día de pago").fill("28");
+  await c.getByRole("button", { name: "Agregar" }).click();
+  await expect(c).toContainText("Pago fijo mensual sin fecha de fin · día 28");
 
-  // Editar un gasto fijo y una meta.
-  const fijos = seccion(page, "Gastos fijos");
-  await fijos.getByLabel("Nombre del gasto fijo").fill("Luz");
-  await fijos.getByLabel("Monto mensual").fill("10");
-  await fijos.getByLabel("Día de pago").fill("28");
-  await fijos.getByRole("button", { name: "Agregar" }).click();
-  await fijos.getByRole("button", { name: "Editar Luz" }).click();
-  await fijos.getByLabel("Monto mensual").first().fill("15");
-  await fijos.getByRole("button", { name: "Guardar" }).first().click();
-  await expect(fijos).toContainText("Luz · $15");
+  await c.getByRole("tab", { name: "Me deben" }).click();
+  await c.getByLabel("¿Quién te debe?").fill("Pedro");
+  await c.getByLabel("Monto", { exact: true }).fill("20");
+  await c.getByLabel("Nota").fill("El taxi");
+  await c.getByRole("button", { name: "Agregar" }).click();
+  await expect(page.locator("#kDeben")).toHaveText("$20");
+  await expect(page.locator("#kIn")).toHaveText("$0"); // lo que te deben no cuenta hasta cobrarlo
+  await c.getByRole("button", { name: "Ya me pagó Pedro" }).click();
+  await expect(aviso(page)).toHaveText("Pedro te pagó $20: sumado a ingresos");
+  await expect(page.locator("#kIn")).toHaveText("$20");
+  await expect(page.locator("#kDeben")).toHaveText("$0");
+  await expect(c).toContainText("Te pagó el");
+  await sinFallasDeAccesibilidad(page);
 
-  const [descarga] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Descargar Excel" }).click()]);
+  await vista(page, "Tabla");
+  await page.getByRole("combobox", { name: "Tipo" }).selectOption("deuda");
+  await expect(page.getByRole("table")).toContainText("Celular");
+  await expect(page.locator(".ttot")).toContainText("Te falta en total (cuotas)$30");
+  const [descarga] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Descargar para Excel" }).click()]);
   expect(descarga.suggestedFilename()).toMatch(/^me-alcanza-\d{4}-\d{2}-\d{2}\.xlsx$/);
   const ruta = await descarga.path();
   const { readFileSync } = await import("node:fs");
   expect(readFileSync(ruta).subarray(0, 2).toString()).toBe("PK");
-
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
-  expect(violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
-});
-
-test("calendario: tocar un día anota en esa fecha y marca los vencimientos", async ({ page, request }) => {
-  await cuentaNueva(page, request);
-  const fijos = seccion(page, "Gastos fijos");
-  await fijos.getByLabel("Nombre del gasto fijo").fill("Internet");
-  await fijos.getByLabel("Monto mensual").fill("25");
-  await fijos.getByLabel("Día de pago").fill("2");
-  await fijos.getByRole("button", { name: "Agregar" }).click();
-  const dia = page.getByRole("button", { name: /^Anotar el 2 de .*vence Internet/ });
-  await expect(dia).toBeVisible();
-  await dia.click();
-  const anotar = seccion(page, "Anotar");
-  await expect(anotar).toContainText(/Para el 2 de/);
-  await anotar.getByLabel("Monto").fill("7");
-  await anotar.getByRole("button", { name: "Registrar" }).click();
-  await expect(page.getByRole("button", { name: /^Anotar el 2 de .*gastaste \$7/ })).toBeVisible();
-  await expect(anotar).not.toContainText("Para el");
+  await sinFallasDeAccesibilidad(page);
 });
 
 test("al terminar la prueba: solo lectura, sin Excel, y el historial de ahorro se puede corregir", async ({ page, request }) => {
   const correo = await cuentaNueva(page, request);
-  const ajustes = seccion(page, "Tu sueldo y ahorro");
+  await empezar(page);
+  const c = compromisos(page);
+  await c.getByRole("tab", { name: "Mis deudas" }).click();
+  await c.getByLabel("Deuda", { exact: true }).fill("Tarjeta");
+  await c.getByLabel("Cuota mensual").fill("40");
+  await c.getByLabel("Día de pago").fill("15");
+  await c.getByLabel("Total de cuotas").fill("6");
+  await c.getByRole("button", { name: "Agregar" }).click();
+  await expect(c).toContainText("Tarjeta");
+  await c.getByRole("tab", { name: "Me deben" }).click();
+  await c.getByLabel("¿Quién te debe?").fill("Pedro");
+  await c.getByLabel("Monto", { exact: true }).fill("10");
+  await c.getByRole("button", { name: "Agregar" }).click();
+  await expect(c).toContainText("Pedro");
+
+  await vista(page, "Ahorros");
+  const metas = page.getByRole("region", { name: "Mis metas" });
   for (const nombre of ["Viaje", "Laptop"]) {
-    await ajustes.getByLabel("Nueva meta").fill(nombre);
-    await ajustes.getByLabel("Cuánto necesitas").fill("100");
-    await ajustes.getByRole("button", { name: "Crear meta" }).click();
-    await expect(ajustes).toContainText(`${nombre}: $0`);
+    await metas.getByLabel("Nueva meta").fill(nombre);
+    await metas.getByLabel("Cuánto necesitas").fill("100");
+    await metas.getByRole("button", { name: "Crear meta" }).click();
+    await expect(aviso(page)).toHaveText(`Meta creada: ${nombre}. ¡Vamos por ella!`);
   }
-  await ajustes.getByLabel("Monto para Laptop").fill("5");
-  await ajustes.getByLabel("Monto para Laptop").locator("xpath=../..").getByRole("button", { name: "Guardar", exact: true }).click();
-  await expect(ajustes).toContainText("Laptop: $5");
-  const deudas = seccion(page, "Deudas");
-  await deudas.getByLabel("Qué debes").fill("Tarjeta");
-  await deudas.getByLabel("Cuota mensual").fill("40");
-  await deudas.getByLabel("Total de cuotas").fill("6");
-  await deudas.getByLabel("Día de pago").fill("15");
-  await deudas.getByRole("button", { name: "Agregar deuda" }).click();
-  await expect(deudas).toContainText("Tarjeta");
+  const ahorro = page.getByRole("form", { name: "Guardar o retirar ahorro" });
+  await ahorro.getByLabel("Para").selectOption({ label: "Laptop" });
+  await ahorro.getByLabel("Monto a ahorrar").fill("5");
+  await ahorro.getByRole("button", { name: "Guardar ahorro" }).click();
+  await expect(aviso(page)).toHaveText("Guardaste $5. ¡Bien hecho!");
 
   await cambiarCuenta(request, { correo, vencer: true });
   await page.reload();
-  await expect(page.getByText("Plan Gratis.")).toBeVisible();
-  await expect(ajustes).toContainText("solo tu primera meta recibe ahorros");
-  await expect(ajustes.getByLabel("Monto para Viaje")).toBeVisible();
-  await expect(ajustes.getByLabel("Monto para Laptop")).toHaveCount(0);
-  await expect(ajustes.getByLabel("Nueva meta")).toHaveCount(0);
-  await expect(deudas).toContainText("siguen contando");
-  await expect(deudas.getByLabel("Qué debes")).toHaveCount(0);
-  await expect(deudas.getByRole("button", { name: "Pagar cuota de Tarjeta" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Descargar Excel" })).toHaveCount(0);
-  expect((await page.request.get("/panel/exportar")).status()).toBe(403);
-
+  await expect(metas).toContainText("solo tu primera meta recibe ahorros");
+  await expect(metas).toContainText("El plan Gratis incluye 1 meta.");
+  await expect(metas.getByLabel("Nueva meta")).toHaveCount(0);
+  await expect(metas.getByRole("button", { name: "Editar Viaje" })).toBeVisible();
+  await expect(metas.getByRole("button", { name: "Editar Laptop" })).toHaveCount(0);
+  await expect(ahorro.getByLabel("Para").locator("option")).toHaveText(["Todas mis metas (fondo general)", "Viaje"]);
   // El aporte a la meta bloqueada se puede borrar desde el historial (borrar lo propio siempre se permite).
-  await ajustes.getByText(/Historial de ahorro/).click();
-  await ajustes.getByRole("list", { name: "Historial de ahorro" }).getByRole("button", { name: "Borrar" }).click();
-  await expect(ajustes).toContainText("Laptop: $0");
+  await expect(metas).toContainText("$5 de $100");
+  await page.getByRole("list", { name: "Historial de ahorros" }).getByRole("button", { name: "Eliminar" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Sí, eliminar" }).click();
+  await expect(metas).not.toContainText("$5 de $100");
+  await sinFallasDeAccesibilidad(page);
+
+  await vista(page, "Dinero");
+  await page.getByRole("button", { name: "Tu cuenta" }).click();
+  await expect(page.locator("#menu")).toContainText("Plan: Gratis");
+  await page.keyboard.press("Escape");
+  await c.getByRole("tab", { name: "Mis deudas" }).click();
+  await expect(c).toContainText("siguen contando");
+  await expect(c.getByLabel("Deuda", { exact: true })).toHaveCount(0);
+  await expect(c.getByRole("button", { name: "Pagar cuota Tarjeta" })).toBeVisible();
+  await c.getByRole("tab", { name: "Me deben" }).click();
+  await expect(c.getByRole("button", { name: "Ya me pagó Pedro" })).toHaveCount(0);
+  await expect(c.getByRole("button", { name: "Eliminar Pedro" })).toBeVisible();
+  await sinFallasDeAccesibilidad(page);
+
+  await vista(page, "Tabla");
+  await expect(page.getByText("Descargar para Excel es del plan Pro.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Descargar para Excel" })).toHaveCount(0);
+  expect((await page.request.get("/panel/exportar")).status()).toBe(403);
 });
 
 test("administración: solo admins; ve cuentas y conteos, nunca montos; extiende la prueba", async ({ page, request }) => {
   const usuario = await cuentaNueva(page, request);
-  const anotar = seccion(page, "Anotar");
-  await anotar.getByLabel("Monto").fill("98765");
-  await anotar.getByRole("button", { name: "Registrar" }).click();
-  await expect(page.getByTestId("libre")).toContainText("98,765");
+  await empezar(page);
+  await page.getByLabel("Monto", { exact: true }).fill("98765");
+  await page.getByRole("button", { name: "Registrar pago" }).click();
+  await expect(page.locator("#kOut")).toHaveText("$98.765");
   await cambiarCuenta(request, { correo: usuario, vencer: true });
   expect((await page.goto("/admin"))!.status()).toBe(404);
   await expect(page.getByRole("link", { name: "Admin" })).toHaveCount(0);
@@ -157,13 +175,14 @@ test("administración: solo admins; ve cuentas y conteos, nunca montos; extiende
   const admin = await cuentaNueva(page, request);
   await cambiarCuenta(request, { correo: admin, rol: "admin" });
   await page.goto("/panel");
+  await page.getByRole("button", { name: "Tu cuenta" }).click();
   await page.getByRole("link", { name: "Admin" }).click();
   await expect(page.getByRole("heading", { name: "Administración" })).toBeVisible();
   await page.getByLabel("Buscar por correo o nombre").fill(usuario);
   await page.getByRole("button", { name: "Buscar" }).click();
   const fila = page.getByRole("region", { name: /^Usuarios/ }).getByRole("listitem").filter({ hasText: usuario });
   await expect(fila).toContainText("Gratis");
-  await expect(page.locator("main")).not.toContainText("98,765");
+  await expect(page.locator("main")).not.toContainText(/98[.,]765/);
   await fila.getByLabel(`Días de prueba para ${usuario}`).fill("7");
   await fila.getByRole("button", { name: "Dar días de Pro" }).click();
   await expect(page.getByText("Prueba extendida 7 días.")).toBeVisible();

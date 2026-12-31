@@ -9,19 +9,15 @@ import { clienteSupabase } from "@/lib/servidor/supabase";
 export const metadata: Metadata = { title: "Panel" };
 
 export default async function PaginaPanel() {
-  const { cuenta } = await exigirCuentaLista("/panel");
+  const { usuario, cuenta } = await exigirCuentaLista("/panel");
   const { data, error } = await (await clienteSupabase()).rpc("mis_datos");
   if (error) throw new Error(`mis_datos falló: ${error.code ?? "sin código"}`);
   const prueba = textoPrueba(cuenta.prueba_hasta);
+  const plan = cuenta.rol === "admin" ? "Pro (administrador)"
+    : prueba ? `Pro de prueba, ${prueba.dias === 1 ? "queda 1 día" : `quedan ${prueba.dias} días`} (hasta el ${prueba.fecha})`
+      : cuenta.plan === "pro" ? "Pro" : "Gratis";
   return (
-    <>
-      <h1 className="text-4xl sm:text-5xl">Hola{cuenta.nombre ? `, ${cuenta.nombre}` : ""}</h1>
-      <p className="mt-2 text-suave">
-        {cuenta.rol === "admin" ? "Pro de administrador: todas las funciones, sin vencimiento ni pago."
-          : prueba ? `Tienes Pro de prueba: te ${prueba.dias === 1 ? "queda 1 día" : `quedan ${prueba.dias} días`}, hasta el ${prueba.fecha}.`
-          : cuenta.plan === "pro" ? "Plan Pro." : "Plan Gratis."}
-      </p>
-      <Panel datos={data as Datos} hoy={hoyEnEcuador()} pro={cuenta.plan === "pro"} />
-    </>
+    <Panel datos={data as Datos} hoy={hoyEnEcuador()} pro={cuenta.plan === "pro"}
+      cuenta={{ nombre: cuenta.nombre, correo: usuario.correo, plan, admin: cuenta.rol === "admin" }} />
   );
 }

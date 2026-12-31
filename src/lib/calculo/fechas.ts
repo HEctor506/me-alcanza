@@ -16,3 +16,8 @@ export function diasRestantes(hoy: string): number {
   const [anio, mes, dia] = hoy.split("-").map(Number);
   return new Date(Date.UTC(anio!, mes!, 0)).getUTCDate() - dia! + 1;
 }
+
+const formatoHora = new Intl.DateTimeFormat("en-GB", { timeZone: ZONA, hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+
+/** Hora "HH:MM:SS" en Ecuador. */
+export const horaEnEcuador = (ahora: Date = new Date()): string => formatoHora.format(ahora);

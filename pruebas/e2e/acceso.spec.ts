@@ -66,9 +66,10 @@ test("registro con correo: valida, confirma y empieza con 14 días de Pro", asyn
 
   await page.goto("/registro");
   await crearCuenta(page, request, correo, "Ana María");
-  await expect(page.getByRole("heading", { name: "Hola, Ana María" })).toBeVisible();
-  await expect(page.getByText("Tienes Pro de prueba")).toBeVisible();
-  await expect(page.getByText(/quedan 14 días/)).toBeVisible();
+  await page.getByRole("button", { name: "Tu cuenta" }).click();
+  await expect(page.locator("#menu")).toContainText("Ana María");
+  await expect(page.locator("#menu")).toContainText(/Plan: Pro de prueba, quedan 14 días/);
+  await page.keyboard.press("Escape");
 
   // El enlace es de un solo uso.
   await page.goto(await ultimoEnlace(request, correo, "signup"));
@@ -130,7 +131,8 @@ test("Google: pide edad y privacidad la primera vez y luego entra directo", asyn
     await page.getByRole("button", { name: "Continuar" }).click();
   }
   await expect(page).toHaveURL(/\/panel$/);
-  await expect(page.getByRole("heading", { name: "Hola, Gabriela Google" })).toBeVisible();
+  await page.getByRole("button", { name: "Tu cuenta" }).click();
+  await expect(page.locator("#menu")).toContainText("Gabriela Google");
   await page.goto("/cuenta");
   await expect(page.getByText("Conectado con Google.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Crear contraseña" })).toBeVisible();
@@ -176,7 +178,8 @@ test("mi cuenta: nombre, contraseña y eliminar la cuenta", async ({ page, reque
   await page.getByRole("button", { name: "Guardar nombre" }).click();
   await expect(page.getByText("Nombre guardado.")).toBeVisible();
   await page.goto("/panel");
-  await expect(page.getByRole("heading", { name: "Hola, Ana Lucía" })).toBeVisible();
+  await page.getByRole("button", { name: "Tu cuenta" }).click();
+  await expect(page.locator("#menu")).toContainText("Ana Lucía");
 
   await page.goto("/cuenta");
   await page.getByLabel("Contraseña actual").fill("no-es-esta");
