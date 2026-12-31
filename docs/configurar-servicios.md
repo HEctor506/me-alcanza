@@ -17,7 +17,10 @@ Los nombres de los botones pueden cambiar un poco. Haz las partes en orden: con 
    - `supabase/migrations/20261230000200_fase3_dinero.sql`
    - `supabase/migrations/20261231000100_fase4_pro.sql`
    - `supabase/migrations/20261231000200_fase6_admin.sql`
-3. **Table Editor**: todas las tablas deben mostrar RLS activado (son 14: `lista_espera`, `eventos`, `limites_peticiones`, `perfiles`, `cuentas`, `consentimientos`, `ajustes`, `movimientos`, `gastos_fijos`, `metas`, `aportes_ahorro`, `deudas`, `cobros`, `auditoria_admin`).
+   - `supabase/migrations/20261231000300_cambiar_correo.sql`
+   - `supabase/migrations/20261231000400_limites_acceso.sql`
+   - `supabase/migrations/20261231000500_fase5_freemius.sql`
+3. **Table Editor**: todas las tablas deben mostrar RLS activado (son 16: `lista_espera`, `eventos`, `limites_peticiones`, `perfiles`, `cuentas`, `consentimientos`, `ajustes`, `movimientos`, `gastos_fijos`, `metas`, `aportes_ahorro`, `deudas`, `cobros`, `auditoria_admin`, `suscripciones`, `webhook_eventos`).
 4. **Project Settings → API Keys**: copia la clave **publishable** (`sb_publishable_...`) y la **secret** (`sb_secret_...`). La URL del proyecto (`https://xxxx.supabase.co`) está en **Project Settings → Data API**.
 5. Pégalas en `.env.local` (ya existe, con `HUELLA_SECRETA` generada): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`. **No pegues la clave secret en chats ni en el código.**
 6. **Authentication → URL Configuration**:
@@ -73,8 +76,29 @@ En Google no hay que cambiar nada: el regreso pasa por Supabase.
 3. Cambia `NEXT_PUBLIC_SITE_URL` a `https://tudominio` y vuelve a publicar. Desde ese momento Google puede indexar el sitio.
 4. En Supabase cambia Site URL y agrega `https://tudominio/**` en Redirect URLs.
 
+## 5. Freemius (pagos de Pro)
+Hecho en la app y probado solo contra un Freemius falso: **primero pruébalo en modo sandbox**.
+
+1. Crea una cuenta en freemius.com y un producto de tipo **SaaS** llamado `¿Me alcanza?`.
+2. **Plans**: un plan `Pro` con dos precios en USD: **$2.99 mensual** y **$14.99 anual**. Sin prueba gratis en Freemius (los 14 días los da la app).
+3. Copia a Netlify (y a tu `.env.local` para probar), sin pegarlos en chats ni en el código:
+   - `FREEMIUS_PRODUCT_ID`: el número del producto (Settings → API & Keys).
+   - `FREEMIUS_PLAN_ID`: el número que aparece junto al plan Pro en **Plans**.
+   - `FREEMIUS_PUBLIC_KEY` (`pk_...`) y `FREEMIUS_SECRET_KEY` (`sk_...`): Settings → API & Keys.
+   - `FREEMIUS_API_TOKEN`: el "API Bearer Authorization Token" de la misma pantalla (no es la clave secreta).
+   - `FREEMIUS_SANDBOX=1` solo mientras pruebas. **Bórrala antes de abrir los pagos de verdad.**
+4. **Integrations → Webhooks** (o Settings → Webhooks): agrega `https://TU-SITIO/api/freemius/webhook` con todos los eventos de `license.*`, `subscription.*` y `payment.*`.
+5. **Plans → Customization → "Redirect Checkout to a custom URL"**: `https://TU-SITIO/pro/listo`.
+6. Prueba en sandbox con una cuenta cuya prueba ya terminó (o pide a `/admin` que la termine): Mi cuenta → «Pro al mes» → tarjeta `4242 4242 4242 4242`, cualquier fecha futura y CVC. Debe volver a Mi cuenta con «¡Gracias! Tu pago quedó listo.» y «Pro mensual».
+   - Si vuelve con «Estamos confirmando tu pago» y a los pocos segundos ya aparece Pro, llegó el webhook pero la firma del regreso no coincidió: avísale a Claude (la documentación de Freemius describe la firma de dos formas distintas).
+   - Si nunca aparece Pro, revisa en Freemius → Webhooks → Events que el aviso llegó con respuesta 200, y en `/admin` la tarjeta «Avisos de pago por revisar».
+7. Prueba «Cancelar la renovación» en Mi cuenta: debe decir hasta cuándo sigues con Pro.
+8. Cuando todo funcione: borra `FREEMIUS_SANDBOX` en Netlify y vuelve a publicar. `npm run verificar:lanzamiento` lo revisa.
+
+Cómo funciona: el pago se abre con el correo de la cuenta fijo, así Freemius y la app hablan de la misma persona. La app nunca cree lo que dice un aviso: revisa la firma y le pregunta a la API de Freemius el estado real de la licencia. Quien cancela la renovación sigue en Pro hasta la fecha pagada; si una renovación falla, hay 3 días de gracia mientras Freemius reintenta; un reembolso cancelado desde Freemius quita Pro al momento.
+
 ## Más adelante
-Freemius (fase 5), correos propios y Sentry (fases 6 y 7) se documentan al construirlos.
+Correos propios y Sentry (fases 6 y 7) se documentan al construirlos.
 
 ## Atender una solicitud de datos (plazo: 15 días)
 - Lista de espera: `select * from lista_espera where correo = 'x@y.com';` y para borrar `delete from lista_espera where correo = 'x@y.com';`

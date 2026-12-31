@@ -389,3 +389,103 @@ describe("límite para entrar, registrarse y recuperar", () => {
     }
   });
 });
+
+describe("pagos con Freemius (fase 5)", () => {
+  const vencer = (id: string) => db.exec(`reset role; update public.cuentas set prueba_hasta = now() - interval '1 second' where id = '${id}'`);
+  const plan = async (id: string) => (await db.query<{ p: string }>("select public.plan_actual($1) p", [id])).rows[0]!.p;
+  type Licencia = { licencia?: number; fsUsuario?: number; correo?: string | null; esPro?: boolean; ciclo?: string; vence?: string | null; cancelada?: boolean; renovacionCancelada?: boolean };
+  const guardar = async (l: Licencia = {}) => {
+    await db.exec("reset role; set role service_role");
+    const r = (await db.query<{ r: string }>(
+      "select public.fs_guardar_suscripcion($1, $2, $3, 99, $4, $5, $6, $7, $8, null) r",
+      [l.licencia ?? 1001, l.fsUsuario ?? 501, l.correo === undefined ? "ana@correo.com" : l.correo, l.esPro ?? true, l.ciclo ?? "anual",
+        l.vence === undefined ? new Date(Date.now() + 365 * 86_400_000).toISOString() : l.vence, l.cancelada ?? false, l.renovacionCancelada ?? false],
+    )).rows[0]!.r;
+    await db.exec("reset role");
+    return r;
+  };
+  const crearConCorreo = async (correo: string) =>
+    (await db.query<{ id: string }>("insert into auth.users (email) values ($1) returning id", [correo])).rows[0]!.id;
+  beforeEach(() => db.exec("truncate public.suscripciones, public.webhook_eventos"));
+
+  it("una suscripción vigente da Pro después de la prueba; vencida, cancelada o de otro plan no", async () => {
+    const ana = await crearConCorreo("Ana@Correo.com");
+    await vencer(ana);
+    expect(await plan(ana)).toBe("gratis");
+    expect(await guardar({ correo: " ANA@correo.com " })).toBe("ok"); // encuentra la cuenta por correo, sin importar mayúsculas
+    expect(await plan(ana)).toBe("pro");
+
+    await guardar({ renovacionCancelada: true }); // canceló la renovación: sigue en Pro hasta que vence
+    expect(await plan(ana)).toBe("pro");
+    await guardar({ vence: new Date(Date.now() - 86_400_000).toISOString(), renovacionCancelada: true });
+    expect(await plan(ana)).toBe("gratis");
+    // Renovación que falló: 3 días de gracia mientras Freemius reintenta.
+    await guardar({ vence: new Date(Date.now() - 86_400_000).toISOString() });
+    expect(await plan(ana)).toBe("pro");
+    await guardar({ vence: new Date(Date.now() - 4 * 86_400_000).toISOString() });
+    expect(await plan(ana)).toBe("gratis");
+    await guardar({ cancelada: true }); // cancelada desde Freemius (reembolso): sin Pro al momento
+    expect(await plan(ana)).toBe("gratis");
+    await guardar({ esPro: false });
+    expect(await plan(ana)).toBe("gratis");
+    await guardar({ vence: null }); // pago único, no vence
+    expect(await plan(ana)).toBe("pro");
+    await db.exec("reset role; set role service_role; select public.fs_borrar_suscripcion(1001); reset role");
+    expect(await plan(ana)).toBe("gratis");
+  });
+
+  it("encuentra a la persona por la licencia o por su usuario de Freemius aunque cambie el correo; si no, sin_usuario", async () => {
+    const ana = await crearConCorreo("ana@correo.com");
+    await vencer(ana);
+    expect(await guardar({ correo: "nadie@correo.com" })).toBe("sin_usuario");
+    expect(await guardar()).toBe("ok");
+    await db.exec(`update auth.users set email = 'ana.nueva@correo.com' where id = '${ana}'`);
+    // La misma licencia y una licencia nueva del mismo usuario de Freemius siguen siendo de Ana.
+    expect(await guardar({ correo: "ana@correo.com" })).toBe("ok");
+    expect(await guardar({ licencia: 1002, correo: "otro@correo.com" })).toBe("ok");
+    const { rows } = await db.query<{ usuario_id: string }>("select distinct usuario_id from public.suscripciones");
+    expect(rows).toEqual([{ usuario_id: ana }]);
+  });
+
+  it("cada aviso se procesa una vez; si falló o no encontró a la persona, se puede reintentar", async () => {
+    await db.exec("set role service_role");
+    const registrar = async (id: string) => (await db.query<{ r: boolean }>("select public.fs_registrar_evento($1, 'license.created', 1001) r", [id])).rows[0]!.r;
+    expect(await registrar("e1")).toBe(true);
+    await db.query("select public.fs_marcar_evento('e1', 'procesado')");
+    expect(await registrar("e1")).toBe(false);
+    expect(await registrar("e2")).toBe(true);
+    await db.query("select public.fs_marcar_evento('e2', 'error')");
+    expect(await registrar("e2")).toBe(true);
+    await db.exec("reset role");
+    expect((await db.query("select id, estado, intentos from public.webhook_eventos order by id")).rows).toEqual([
+      { id: "e1", estado: "procesado", intentos: 1 }, { id: "e2", estado: "recibido", intentos: 2 },
+    ]);
+  });
+
+  it("la persona solo ve su suscripción; nadie más escribe ni lee las tablas", async () => {
+    const [ana, beto] = [await crearConCorreo("ana@correo.com"), await crearConCorreo("beto@correo.com")];
+    await guardar({ renovacionCancelada: true });
+    await comoUsuario(ana);
+    const s = (await db.query<{ r: Record<string, unknown> }>("select public.mi_suscripcion() r")).rows[0]!.r;
+    expect(s).toMatchObject({ licencia_id: "1001", ciclo: "anual", vigente: true, renovacion_cancelada: true });
+    await comoUsuario(beto);
+    expect((await db.query<{ r: unknown }>("select public.mi_suscripcion() r")).rows[0]!.r).toBeNull();
+    for (const t of ["suscripciones", "webhook_eventos"]) await expect(db.query(`select * from public.${t}`)).rejects.toThrow(/permission denied/);
+    await expect(db.query("select public.fs_registrar_evento('x', 'y', 1)")).rejects.toThrow(/permission denied/);
+    await expect(db.query("select public.fs_guardar_suscripcion(1, 1, 'beto@correo.com', 1, true, 'anual', null, false, false, null)")).rejects.toThrow(/permission denied/);
+    await db.exec("reset role; set role anon");
+    await expect(db.query("select public.mi_suscripcion()")).rejects.toThrow(/permission denied/);
+  });
+
+  it("el administrador ve cuántos pagan, sin montos", async () => {
+    const [admin, ana] = [await crearConCorreo("admin@correo.com"), await crearConCorreo("ana@correo.com")];
+    await vencer(ana);
+    await guardar();
+    await db.exec(`update public.cuentas set rol = 'admin' where id = '${admin}'`);
+    await comoUsuario(admin);
+    const r = (await db.query<{ r: Record<string, unknown> }>("select public.admin_resumen() r")).rows[0]!.r;
+    expect(r).toMatchObject({ pagando: 1, gratis: 0, en_prueba: 0 });
+    const u = (await db.query<{ r: { usuarios: Record<string, unknown>[] } }>("select public.admin_usuarios('ana', 0) r")).rows[0]!.r;
+    expect(u.usuarios[0]).toMatchObject({ plan: "pro", pagando: true });
+  });
+});

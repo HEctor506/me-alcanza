@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Administración" };
 
 const n = z.coerce.number();
 const esquemaResumen = z.object({
-  usuarios: n, en_prueba: n, gratis: n, admins: n, nuevos_7_dias: n, nuevos_30_dias: n, activos_7_dias: n, lista_espera: n,
+  usuarios: n, en_prueba: n, pagando: n, gratis: n, admins: n, avisos_sin_usuario: n, nuevos_7_dias: n, nuevos_30_dias: n, activos_7_dias: n, lista_espera: n,
   registros_por_dia: z.array(z.object({ dia: z.string(), n })),
   eventos: z.array(z.object({ nombre: z.string(), origen: z.string(), n })),
 });
@@ -19,7 +19,7 @@ const esquemaUsuarios = z.object({
   total: n,
   usuarios: z.array(z.object({
     id: z.string(), email: z.string().nullable(), nombre: z.string().nullable(), rol: z.string(), plan: z.string(),
-    prueba_hasta: z.string(), creado_en: z.string(), privacidad: z.string().nullable(),
+    prueba_hasta: z.string(), creado_en: z.string(), privacidad: z.string().nullable(), pagando: z.boolean(),
   })),
 });
 const esquemaAuditoria = z.array(z.object({ accion: z.string(), creado_en: z.string(), admin: z.string().nullable(), usuario: z.string().nullable(), detalle: z.record(z.string(), z.unknown()) }));
@@ -44,8 +44,9 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
   const maxDia = Math.max(1, ...resumen.registros_por_dia.map((x) => x.n));
 
   const tarjetas: [string, number][] = [
-    ["Usuarios", resumen.usuarios], ["En prueba de Pro", resumen.en_prueba], ["Gratis", resumen.gratis],
+    ["Usuarios", resumen.usuarios], ["En prueba de Pro", resumen.en_prueba], ["Pagando Pro", resumen.pagando], ["Gratis", resumen.gratis],
     ["Nuevos (7 días)", resumen.nuevos_7_dias], ["Activos (7 días)", resumen.activos_7_dias], ["Lista de espera", resumen.lista_espera],
+    ["Avisos de pago por revisar", resumen.avisos_sin_usuario],
   ];
 
   return (
@@ -53,7 +54,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
       <h1 className="text-4xl sm:text-5xl">Administración</h1>
       <p className="mt-2 max-w-[60ch] text-suave">Ves cuentas, planes y conteos. Los movimientos, montos, metas, deudas y cobros de cada persona no se muestran aquí.</p>
 
-      <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <dl className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4">
         {tarjetas.map(([t, v]) => (
           <div key={t} className="rounded-2xl bg-noche-2 p-4"><dt className="text-sm text-suave">{t}</dt><dd className="cifra mt-1 text-3xl">{v}</dd></div>
         ))}
@@ -100,7 +101,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<Re
               <div className="min-w-0">
                 <p className="break-all font-semibold">{x.email}{x.nombre && <span className="font-normal text-suave"> · {x.nombre}</span>}</p>
                 <p className="text-sm text-suave">
-                  {x.rol === "admin" ? "Administrador" : x.plan === "pro" ? `Pro de prueba hasta el ${fecha(x.prueba_hasta)}` : "Gratis"}
+                  {x.rol === "admin" ? "Administrador" : x.pagando ? "Pro pagado" : x.plan === "pro" ? `Pro de prueba hasta el ${fecha(x.prueba_hasta)}` : "Gratis"}
                   {" · "}desde el {fecha(x.creado_en)}
                   {x.privacidad !== sitio.privacidad.version && <span className="text-sol"> · falta aceptar la privacidad vigente</span>}
                 </p>

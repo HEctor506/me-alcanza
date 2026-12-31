@@ -227,6 +227,72 @@ async function auth(metodo, ruta, query, cuerpo, cabeceras) {
   return error(404, "not_found", `${metodo} ${ruta} no existe en el Supabase falso`);
 }
 
+// ---------- Freemius (pagos) ----------
+// Imita lo que la app usa de Freemius: la página de pago, la API de licencias y los avisos firmados.
+// La página de pago "cobra" al instante, manda el aviso license.created a la app y vuelve a /pro/listo con la firma.
+const FS = {
+  secreto: process.env.FREEMIUS_SECRET_KEY ?? "",
+  token: process.env.FREEMIUS_API_TOKEN ?? "",
+  app: process.env.FREEMIUS_APP ?? "http://localhost:4310",
+};
+const fsUsuarios = new Map(); // id → { id, email }
+const fsLicencias = new Map(); // id → licencia
+let fsSiguiente = 1000;
+const fechaFs = (ms) => new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+const firmaFs = (texto) => createHmac("sha256", FS.secreto).update(texto).digest("hex");
+
+async function avisoFs(tipo, licencia, { firmaMala = false, id = `ev_${++fsSiguiente}` } = {}) {
+  const cuerpo = JSON.stringify({ id, type: tipo, plugin_id: "1234", created: fechaFs(Date.now()), objects: { license: { id: String(licencia) } } });
+  const r = await fetch(`${FS.app}/api/freemius/webhook`, {
+    method: "POST", body: cuerpo,
+    headers: { "Content-Type": "application/json", "x-signature": firmaMala ? firmaFs(cuerpo + "x") : firmaFs(cuerpo) },
+  });
+  return { estado: r.status, cuerpo: await r.json().catch(() => null) };
+}
+
+async function freemius(metodo, ruta, query, cabeceras) {
+  const pago = ruta.match(/^\/checkout\/product\/(\d+)\/plan\/(\d+)\/currency\/usd\/$/);
+  if (metodo === "GET" && pago) {
+    const email = String(query.get("user_email") ?? "").toLowerCase();
+    if (!email || query.get("readonly_user") !== "true") return error(400, "checkout", "falta el correo");
+    if (query.get("sandbox") && !/^[0-9a-f]{32}$/.test(query.get("sandbox"))) return error(400, "checkout", "sandbox inválido");
+    const usuario = [...fsUsuarios.values()].find((u) => u.email === email) ?? { id: String(++fsSiguiente), email };
+    fsUsuarios.set(usuario.id, usuario);
+    const anual = query.get("billing_cycle") === "annual";
+    const id = String(++fsSiguiente);
+    const vence = Date.now() + (anual ? 365 : 31) * 86_400_000;
+    fsLicencias.set(id, {
+      id, user_id: usuario.id, plan_id: pago[2], pricing_id: "77", expiration: fechaFs(vence), is_cancelled: false,
+      environment: query.get("sandbox") ? 1 : 0,
+      subscription: { id: String(++fsSiguiente), billing_cycle: anual ? 12 : 1, canceled_at: null, next_payment: fechaFs(vence) },
+    });
+    // Correos con "sinaviso" prueban el regreso sin que llegue el aviso antes.
+    if (!email.includes("sinaviso")) await avisoFs("license.created", id);
+    let destino = `${FS.app}/pro/listo?user_id=${usuario.id}&plan_id=${pago[2]}&email=${encodeURIComponent(email)}&license_id=${id}` +
+      `&billing_cycle=${anual ? 12 : 1}&action=purchase`;
+    destino += `&signature=${email.includes("firmamala") ? "0".repeat(64) : firmaFs(destino)}`;
+    return { estado: 302, cabeceras: { location: destino } };
+  }
+
+  const api = ruta.match(/^\/v1\/products\/\d+\/(licenses|users)\/(\d+)(\/subscription)?\.json$/);
+  if (api) {
+    if (cabeceras.authorization !== `Bearer ${FS.token}`) return error(401, "unauthorized", "token");
+    const [, tipo, id, sub] = api;
+    if (tipo === "users") return fsUsuarios.has(id) ? { estado: 200, cuerpo: fsUsuarios.get(id) } : error(404, "not_found", "user");
+    const l = fsLicencias.get(id);
+    if (!l) return error(404, "not_found", "license");
+    if (!sub) return { estado: 200, cuerpo: { ...l, subscription: undefined } };
+    if (!l.subscription) return error(404, "not_found", "subscription");
+    if (metodo === "DELETE") {
+      l.subscription.canceled_at = fechaFs(Date.now());
+      l.subscription.next_payment = null;
+      setTimeout(() => avisoFs("subscription.cancelled", id), 50);
+    }
+    return { estado: 200, cuerpo: { ...l.subscription, license_id: id } };
+  }
+  return error(404, "not_found", `${metodo} ${ruta} no existe en el Freemius falso`);
+}
+
 // ---------- Servidor ----------
 createServer((req, res) => {
   let texto = "";
@@ -250,6 +316,21 @@ createServer((req, res) => {
           if (cuerpo.rol) await db.query("update public.cuentas set rol = $1 where id = $2", [cuerpo.rol, u.id]);
           if (cuerpo.vencer) await db.query("update public.cuentas set prueba_hasta = now() - interval '1 second' where id = $1", [u.id]);
           r = { estado: 200, cuerpo: { ok: true } };
+        }
+      } else if (url.pathname.startsWith("/freemius/")) {
+        r = await freemius(req.method, url.pathname.slice("/freemius".length), url.searchParams, req.headers);
+      } else if (url.pathname === "/_pruebas/freemius" && req.method === "POST") {
+        // Solo pruebas: { correo } devuelve sus licencias; { licencia, vencer|cancelar|plan, aviso?, firmaMala?, id? } la cambia y avisa.
+        if (cuerpo.correo) {
+          const u = [...fsUsuarios.values()].find((x) => x.email === cuerpo.correo);
+          r = { estado: 200, cuerpo: [...fsLicencias.values()].filter((l) => l.user_id === u?.id).map((l) => l.id) };
+        } else {
+          const l = fsLicencias.get(String(cuerpo.licencia));
+          if (l && cuerpo.vencer) l.expiration = fechaFs(Date.now() - 5 * 86_400_000);
+          if (l && cuerpo.cancelar) l.is_cancelled = true;
+          if (l && cuerpo.plan) l.plan_id = String(cuerpo.plan);
+          if (l && cuerpo.borrar) fsLicencias.delete(l.id);
+          r = cuerpo.aviso ? { estado: 200, cuerpo: await avisoFs(cuerpo.aviso, cuerpo.licencia, cuerpo) } : { estado: 200, cuerpo: { ok: Boolean(l) } };
         }
       } else if (url.pathname === "/_pruebas/correos") {
         r = { estado: 200, cuerpo: correos.filter((c) => c.correo === url.searchParams.get("correo")) };

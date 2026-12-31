@@ -55,3 +55,20 @@ export async function exigirCuentaLista(volverA: string): Promise<{ usuario: Usu
   if (!cuenta.aceptoPrivacidadVigente) redirect(`/bienvenida?siguiente=${encodeURIComponent(volverA)}`);
   return { usuario, cuenta };
 }
+
+const esquemaSuscripcion = z.object({
+  licencia_id: z.string(),
+  ciclo: z.enum(["mensual", "anual", "unico"]),
+  vence_en: z.string().nullable(),
+  vigente: z.boolean(),
+  renovacion_cancelada: z.boolean(),
+  proximo_pago: z.string().nullable(),
+}).nullable();
+export type Suscripcion = z.infer<typeof esquemaSuscripcion>;
+
+/** La suscripción de Freemius de quien tiene la sesión (o null). */
+export const miSuscripcion = cache(async (): Promise<Suscripcion> => {
+  const { data, error } = await (await clienteSupabase()).rpc("mi_suscripcion");
+  if (error) throw new Error(`mi_suscripcion falló: ${error.code ?? "sin código"}`);
+  return esquemaSuscripcion.parse(data ?? null);
+});

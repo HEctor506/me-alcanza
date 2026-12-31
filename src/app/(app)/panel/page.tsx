@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Panel } from "@/componentes/panel/Panel";
 import { textoPrueba } from "@/lib/acceso/prueba";
 import { hoyEnEcuador } from "@/lib/calculo/fechas";
@@ -20,6 +21,7 @@ export default async function PaginaPanel() {
         {cuenta.rol === "admin" ? "Pro de administrador: todas las funciones, sin vencimiento ni pago."
           : prueba ? `Tienes Pro de prueba: te ${prueba.dias === 1 ? "queda 1 día" : `quedan ${prueba.dias} días`}, hasta el ${prueba.fecha}.`
           : cuenta.plan === "pro" ? "Plan Pro." : "Plan Gratis."}
+        {cuenta.plan === "gratis" && <> <Link href="/cuenta#t-plan" className="font-semibold text-tinta underline underline-offset-4">Pasar a Pro</Link></>}
       </p>
       <Panel datos={data as Datos} hoy={hoyEnEcuador()} pro={cuenta.plan === "pro"} />
     </>

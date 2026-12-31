@@ -2,13 +2,19 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { FormContrasena, FormCorreo, FormEliminar, FormNombre } from "@/componentes/acceso/Formularios";
 import { BotonEnviar } from "@/componentes/acceso/Campos";
+import { CancelarRenovacion } from "@/componentes/pagos/CancelarRenovacion";
+import { Precios } from "@/componentes/pagos/Precios";
 import { sitio } from "@/config/sitio";
 import { textoPrueba } from "@/lib/acceso/prueba";
 import { cerrarSesion } from "@/lib/servidor/acciones-acceso";
-import { cuentaActual, exigirUsuario } from "@/lib/servidor/sesion";
+import { configFreemius } from "@/lib/servidor/freemius";
+import { cuentaActual, exigirUsuario, miSuscripcion } from "@/lib/servidor/sesion";
 import { clienteSupabase } from "@/lib/servidor/supabase";
 
 export const metadata: Metadata = { title: "Mi cuenta" };
+
+const fechaLarga = (t: string | null) =>
+  t ? new Intl.DateTimeFormat("es-EC", { day: "numeric", month: "long", year: "numeric", timeZone: "America/Guayaquil" }).format(new Date(t)) : "";
 
 function Seccion({ id, titulo, children, peligro }: { id: string; titulo: string; children: React.ReactNode; peligro?: boolean }) {
   return (
@@ -22,7 +28,7 @@ function Seccion({ id, titulo, children, peligro }: { id: string; titulo: string
 /** No exige haber aceptado la privacidad vigente: quien no la acepta debe poder eliminar su cuenta. */
 export default async function MiCuenta({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   await exigirUsuario("/cuenta");
-  const [cuenta, { data }, p] = await Promise.all([cuentaActual(), (await clienteSupabase()).auth.getUser(), searchParams]);
+  const [cuenta, { data }, p, suscripcion] = await Promise.all([cuentaActual(), (await clienteSupabase()).auth.getUser(), searchParams, miSuscripcion()]);
   if (!cuenta || !data.user) redirect("/auth/salir");
 
   const proveedores = new Set(data.user.identities?.map((i) => i.provider));
@@ -58,12 +64,32 @@ export default async function MiCuenta({ searchParams }: { searchParams: Promise
         </Seccion>
 
         <Seccion id="t-plan" titulo="Plan">
+          {p.pago === "listo" && <p role="status" className="font-semibold text-turquesa">¡Gracias! Tu pago quedó listo.</p>}
+          {p.pago === "pendiente" && !suscripcion?.vigente && (
+            <p role="status" className="font-semibold text-sol">Estamos confirmando tu pago con Freemius. Puede tardar unos minutos: vuelve a abrir esta página.</p>
+          )}
+          {p.pago === "error" && <p role="alert" className="font-semibold text-coral">No pudimos abrir la página de pago. Intenta de nuevo en un momento.</p>}
           {cuenta.rol === "admin" ? (
             <p>Pro de administrador: todas las funciones, sin vencimiento ni pago.</p>
-          ) : prueba ? (
-            <p>Pro de prueba hasta el {prueba.fecha}. Después pasas a Gratis automáticamente: no pedimos tarjeta, así que no se cobra nada.</p>
+          ) : suscripcion?.vigente ? (
+            <>
+              <p>
+                Pro {suscripcion.ciclo === "anual" ? "anual" : suscripcion.ciclo === "mensual" ? "mensual" : "de por vida"}.{" "}
+                {suscripcion.renovacion_cancelada
+                  ? `Cancelaste la renovación: sigues con Pro hasta el ${fechaLarga(suscripcion.vence_en)} y no se te cobrará más.`
+                  : suscripcion.proximo_pago ? `Se renueva el ${fechaLarga(suscripcion.proximo_pago)}.` : ""}
+              </p>
+              {!suscripcion.renovacion_cancelada && suscripcion.ciclo !== "unico" && <CancelarRenovacion hasta={suscripcion.vence_en && fechaLarga(suscripcion.vence_en)} />}
+            </>
           ) : (
-            <p>Gratis. Los planes de pago llegan pronto.</p>
+            <>
+              {prueba ? (
+                <p>Pro de prueba hasta el {prueba.fecha}. Después pasas a Gratis automáticamente: no pedimos tarjeta, así que no se cobra nada.</p>
+              ) : (
+                <p>Gratis.{configFreemius() ? "" : " Los planes de pago llegan pronto."}</p>
+              )}
+              {configFreemius() && <Precios />}
+            </>
           )}
         </Seccion>
 
