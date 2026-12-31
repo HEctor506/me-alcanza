@@ -21,7 +21,7 @@ El plan completo está en `docs/plan.md` y los pasos con cada clic en `docs/conf
 Sin las claves de Supabase la landing funciona igual (guarda la lista de espera en `.datos-locales/`) y las pantallas de cuenta dicen "El acceso todavía no está configurado".
 
 ### Comprobar que todo está bien
-    npm test                            # 139 pruebas: cálculo, base de datos, API, acceso, panel y Excel
+    npm test                            # 160 pruebas: cálculo, base de datos, API, acceso, panel y Excel
     npm run build && npm run test:e2e   # 26 pruebas de navegador contra un Supabase falso
     npm run lint && npm run tipos
 
@@ -38,6 +38,7 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
   - [ ] `supabase/migrations/20261230000200_fase3_dinero.sql`
   - [ ] `supabase/migrations/20261231000100_fase4_pro.sql`
   - [ ] `supabase/migrations/20261231000200_fase6_admin.sql`
+  - [ ] `supabase/migrations/20261231090000_panel_referencia.sql` (panel nuevo, rama `nube/panel-referencia`)
   - **Sin estas, `/panel` muestra un error.** Si una falla diciendo que algo "already exists", ya estaba ejecutada: sigue con la siguiente.
 - [ ] Darte el rol de administrador (cambia el correo): `update public.cuentas set rol = 'admin' where id = (select id from auth.users where email = 'tu@correo.com') returning rol;`
 - [ ] Entrar a `/panel`: pedirá aceptar la privacidad nueva. Probar sueldo, un gasto, un gasto fijo, una meta, una deuda, un cobro y «Descargar Excel».
@@ -79,7 +80,7 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 ## Preguntas abiertas
 - Quien elimina su cuenta y se registra de nuevo recibe otra prueba de 14 días. ¿Se evita? Decidir en la fase 5.
 - **Decidido por Claude, confirmar:** en Gratis se puede seguir marcando cuotas de deudas como pagadas (el plan dice "solo lectura"). Sin eso la app diría para siempre que la cuota está atrasada, porque las deudas siguen contando en el cálculo. Borrar lo propio también se permite siempre.
-- **Decidido por Claude, confirmar:** lo que cobras de «Te deben» se suma al sueldo esperado (no queda "dentro" del sueldo como los demás ingresos), porque es dinero devuelto, no sueldo.
+- ~~Lo que cobras de «Te deben» se suma al sueldo esperado.~~ Cambiado el 31 dic con el panel nuevo: ahora es un ingreso más, como en la referencia (ver Historial).
 - Cambiar el correo de la cuenta no está hecho; por ahora se pide por correo.
 
 ## Notas técnicas
@@ -91,6 +92,49 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 ---
 
 ## Historial
+
+### 31 dic 2026: panel nuevo, igual a la referencia (rama `nube/panel-referencia`)
+Hecho en la nube, sin tocar `main`, Netlify ni servicios externos. **Falta ejecutar en el Supabase real** la migración `20261231090000_panel_referencia.sql` (ver arriba) y unir la rama cuando te guste.
+
+**Qué cambió**
+- `/panel` ahora se ve y funciona como `Referencia/app-me-alcanza.html`: los mismos colores, letras, tarjetas y textos. Tiene tres vistas arriba: **Dinero**, **Tabla** y **Ahorros** (la dirección cambia a `#tabla` o `#ahorros`, como en la referencia).
+- **Dinero:** escribir el monto y pulsar Enter registra el pago con el día y la hora. Botones +5, +10…, categorías opcionales y nota. Calendario del mes (rojo más fuerte donde gastaste más, punto celeste si hubo ingreso, punto amarillo si vence un pago); tocar otro día registra en ese día y a la hora que elijas. «¿Me alcanza para…?» con nombre y precio. Resumen (entró, salió, balance, promedio por día), «En qué se va el dinero», movimientos del mes, compromisos con pestañas (gastos fijos, mis deudas, me deben) y ajustes (sueldo y moneda).
+- **Tabla:** todos los movimientos del mes con buscador, filtro (pagos, ingresos, deudas, por cobrar), totales y orden por columna.
+- **Ahorros:** total ahorrado, barra del mes con tu mínimo e ideal, racha de meses cumpliendo, guardar o retirar (para una meta o para todas), metas con anillo de avance y fecha estimada, y el historial.
+- Al empezar aparece «Empecemos (30 segundos)» (moneda, sueldo, ahorro) con la opción de ver **datos de ejemplo**.
+- Borrar algo pide confirmación y después ofrece **«Deshacer»** por unos segundos.
+- Del boceto: el círculo amarillo arriba a la derecha abre el menú de la cuenta (nombre, correo, plan, Mi cuenta, Admin si eres admin, Cerrar sesión y Eliminar cuenta). En `/panel` ya no sale la barra de arriba de antes; `/cuenta` y `/admin` siguen igual.
+- Todo sigue guardándose en Supabase con las funciones de siempre, el límite por minuto y las reglas de Pro y Gratis.
+
+**Lo que funciona distinto al panel anterior**
+- Lo que te devuelven («Ya me pagó») ahora es **un ingreso más**, como en la referencia. Antes se sumaba aparte al sueldo esperado. Ahora solo sube la cuenta si tus ingresos del mes pasan tu sueldo.
+- Si no pones cuánto quieres ahorrar, la app usa **$50 al mes** como mínimo (así lo hace la referencia). Antes era $0.
+- Cada movimiento guarda **la hora**. Los de hoy usan la hora de Ecuador del servidor; los de otro día, la hora que elijas.
+- Las categorías son las de la referencia. Los pagos de cuotas y cobros viejos pasan a llamarse «Deudas» y «Cobro de deuda».
+- Los gastos fijos tienen **categoría** (al pagarlos, el gasto queda en esa categoría).
+- Hay **deudas fijas sin fin** (por ejemplo un pago mensual a la familia) además de las deudas en cuotas. Si pones más cuotas pagadas que el total, se ajusta solo en vez de dar error.
+- Ahorros con **fondo general**: lo que guardas «para todas las metas» cuenta para cada una. Se puede **retirar**, pero nunca más de lo guardado.
+- Borrar una meta ya no borra lo ahorrado: pasa al fondo general.
+- Ya no hay botón **Editar** para movimientos, fijos, deudas ni cobros (la referencia no lo tiene). Se borra y se vuelve a crear, con «Deshacer» por si fue un error. Las metas sí se editan.
+- Puedes elegir **moneda** (dólar, colón, peso mexicano, etc.) y los montos se escriben como en Ecuador: `$1.234,50`.
+
+**Dónde no es igual a la referencia, y por qué**
+- **Tres cálculos de «¿Me alcanza?» se dejaron como estaban** porque la referencia tiene errores que ya se habían corregido en la fase 1: (1) lo que ya ahorraste este mes se descuenta, (2) si el mes va en negativo eso se suma a lo que te falta, y (3) los pagos atrasados de meses anteriores también cuentan.
+- **Excel:** la referencia baja un CSV del mes («Descargar para Excel (CSV)»). Aquí se mantiene el Excel completo (`.xlsx`) que ya existía, y solo para Pro, como pide el plan. Si la moneda no es dólar, el Excel igual muestra «$».
+- **Datos de ejemplo:** en la referencia se pueden tocar; aquí se ven pero no se guardan (sale un aviso), para no mezclarlos con tus datos reales.
+- **Plan Gratis:** la referencia no tiene planes. En Gratis las pestañas de deudas y «me deben» muestran un aviso en lugar del formulario, «Ya me pagó» no aparece, y en Ahorros solo la primera meta recibe ahorros. En Tabla sale «Descargar para Excel es del plan Pro.».
+- **Colores un poco más oscuros** en el botón «Pago / gasto», «Sí, eliminar» y «Registrar retiro» (rojo `#c9381f` en lugar de `#e8452c`), en los días con mucho gasto del calendario, en los días que aún no llegan y en los pagos ya hechos. Con los colores exactos de la referencia el texto no se lee bien (falla la prueba de accesibilidad).
+- El círculo de la cuenta arriba a la derecha (del boceto) corre el reloj un poco a la izquierda.
+
+**Para que confirmes**
+- ¿Lo cobrado de «Te deben» como ingreso normal (como la referencia) está bien?
+- ¿El mínimo de $50 cuando no pones ahorro está bien, o prefieres $0?
+- El plan dice **«solo USD»**, pero la referencia trae selector de moneda. Lo dejé (se guarda por cuenta). ¿Lo mantienes? Si sí, el Excel debería mostrar la moneda elegida.
+- ¿Te parece bien quitar «Editar» y usar borrar + «Deshacer» como la referencia?
+- ¿Excel `.xlsx` solo Pro (como ahora) o también el CSV del mes como la referencia?
+
+**Pruebas:** 160 unitarias (40 de la base de datos, con 8 nuevas del panel) y 26 de navegador en verde. Las de navegador revisan accesibilidad (axe) y que nada se salga de la pantalla a 320, 390 y 1280 px en la bienvenida, Dinero, Tabla y Ahorros. Se ajustaron 3 líneas de `pruebas/e2e/acceso.spec.ts` porque el saludo «Hola, …» del panel ahora está en el menú de la cuenta.
+- La prueba de «Continuar con Google» volvió a fallar una vez con la máquina muy cargada (4 pruebas a la vez, repitiendo la tanda); sola y en las tandas siguientes pasa. Si vuelve a pasar, conviene darle más tiempo de espera.
 
 ### 31 dic 2026: Fase 3 completa, Fase 4 (Pro) y panel de administración (fase 6)
 Hecho en local y probado contra un Supabase falso. **Falta ejecutar las migraciones nuevas en el Supabase real** (ver arriba).
