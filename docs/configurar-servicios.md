@@ -37,7 +37,7 @@ Reinicia `npm run dev` después de cambiar `.env.local`.
 El correo que trae Supabase de fábrica solo sirve para probar: envía muy pocos por hora y solo a los correos del equipo de tu organización en Supabase. Prueba con el correo de tu cuenta de Supabase. Antes de abrir el registro al público hay que conectar un servicio de correo propio (por ejemplo Resend) en **Authentication → Emails → SMTP Settings**; se hace en la fase 6.
 
 ### Plan Free
-Pausa el proyecto tras una semana sin actividad y no hace copias. Revisa el panel cada semana y exporta `lista_espera` a CSV. La copia diaria cifrada automática se construye en la fase de lanzamiento.
+Pausa el proyecto tras una semana sin actividad y no hace copias. Revisa el panel cada semana. La copia diaria cifrada y cómo restaurarla están en `docs/copias-de-seguridad.md`.
 
 ## 2. Google (opcional: correo y contraseña funcionan sin esto)
 El botón "Continuar con Google" aparece solo cuando Google está activado en Supabase.
