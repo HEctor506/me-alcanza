@@ -359,3 +359,33 @@ describe("mi cuenta: cambiar el correo y la contraseña", () => {
     await expect(consumir("correo")).rejects.toThrow(/permission denied/);
   });
 });
+
+describe("límite para entrar, registrarse y recuperar", () => {
+  const h = (c: string) => c.repeat(40);
+  const consumir = async (huella: string, correo: string | null) =>
+    (await db.query<{ r: boolean }>("select public.consumir_limite_acceso($1, $2) r", [huella, correo])).rows[0]!.r;
+
+  it("10 intentos por correo y 30 por persona cada 10 minutos", async () => {
+    await db.exec("set role service_role");
+    const r: boolean[] = [];
+    for (let i = 0; i < 11; i++) r.push(await consumir(h("a"), h("c")));
+    expect(r.slice(0, 10).every(Boolean)).toBe(true);
+    expect(r[10]).toBe(false);
+    // El mismo correo desde otra persona también está frenado (protege la cuenta), otro correo no.
+    expect(await consumir(h("b"), h("c"))).toBe(false);
+    expect(await consumir(h("b"), h("d"))).toBe(true);
+    // Por persona: 30 en total, sin importar el correo.
+    for (let i = 0; i < 18; i++) await consumir(h("a"), null);
+    expect(await consumir(h("a"), null)).toBe(true);
+    expect(await consumir(h("a"), h("e"))).toBe(false);
+  });
+  it("solo el servidor la usa y no acepta claves raras", async () => {
+    await db.exec("set role service_role");
+    await expect(consumir("no-es-huella", null)).rejects.toThrow(/inválida/);
+    await expect(consumir(h("a"), "x'; drop")).rejects.toThrow(/inválida/);
+    for (const rol of ["anon", "authenticated"]) {
+      await db.exec(`reset role; set role ${rol}`);
+      await expect(consumir(h("a"), null)).rejects.toThrow(/permission denied/);
+    }
+  });
+});

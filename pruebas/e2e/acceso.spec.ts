@@ -109,6 +109,21 @@ test("entrar: errores claros, correo sin confirmar y vuelve a donde iba", async 
   await expect(page).toHaveURL(/\/panel$/);
 });
 
+test("entrar: después de 10 intentos con el mismo correo pide esperar, aunque la contraseña sea la buena", async ({ page, request }) => {
+  const correo = await crearCuenta(page, request); // el registro ya gastó 1 intento de este correo
+  await page.goto("/cuenta");
+  await page.getByRole("button", { name: "Cerrar sesión", exact: true }).click();
+  for (let i = 0; i < 9; i++) {
+    await page.goto("/entrar"); // página nueva en cada intento: así no se lee el mensaje del intento anterior
+    await entrarCon(page, correo, `mala-${i}-clave`);
+    await expect(page.locator("form [role=alert]")).toContainText("Correo o contraseña incorrectos");
+  }
+  await page.goto("/entrar");
+  await entrarCon(page, correo);
+  await expect(page.locator("form [role=alert]")).toContainText("Hubo muchos intentos");
+  await expect(page).toHaveURL(/\/entrar$/);
+});
+
 test("no redirige a otra web después de entrar", async ({ page, request }) => {
   const correo = await crearCuenta(page, request);
   await page.goto("/cuenta");
@@ -122,8 +137,10 @@ test("Google: pide edad y privacidad la primera vez y luego entra directo", asyn
   await page.goto("/entrar");
   await page.getByRole("link", { name: "Continuar con Google" }).click();
   // Cuatro redirecciones seguidas (app → "Google" → app → panel): con la máquina cargada pueden pasar de 5 s.
-  await expect(page).toHaveURL(/\/(bienvenida|panel)/, { timeout: 15_000 });
-  if (page.url().includes("/bienvenida")) {
+  // Se espera el contenido y no la dirección: el regreso pasa un momento por /panel antes de ir a /bienvenida.
+  const continuar = page.getByRole("button", { name: "Continuar" });
+  await expect(continuar.or(page.getByText("Tienes Pro de prueba"))).toBeVisible({ timeout: 15_000 });
+  if (await continuar.isVisible()) {
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.locator("form [role=alert]")).toContainText("Marca la casilla");
     await page.getByRole("checkbox").check();

@@ -5,7 +5,7 @@ import {
   aceptarPrivacidad, cambiarContrasena, cambiarCorreo, cambiarNombre, confirmarEnlace, eliminarCuenta, entrar, guardarNuevaContrasena,
   recuperar, reenviarConfirmacion, registrarse, type Estado,
 } from "@/lib/servidor/acciones-acceso";
-import { LARGO_CONTRASENA } from "@/lib/validacion";
+import { LARGO_CONTRASENA } from "@/lib/acceso/contrasena";
 import { Aviso, BotonEnviar, Campo, CampoContrasena, Casilla, MensajeError } from "./Campos";
 
 const AYUDA_CONTRASENA = `Mínimo ${LARGO_CONTRASENA.min} caracteres.`;

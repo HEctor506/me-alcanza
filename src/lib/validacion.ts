@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { LARGO_CONTRASENA } from "@/lib/acceso/contrasena";
+
+// Sin compilar validadores con Function(): la CSP estricta no permite eval y Zod lo intenta para ir más rápido.
+z.config({ jitless: true });
 
 const origen = z.string().regex(/^[a-z0-9_-]{1,40}$/).nullish().catch(null);
 
@@ -13,7 +17,7 @@ export const esquemaRegistro = z.object({
 export const esquemaEvento = z.object({ nombre: z.enum(["visita", "demo_usada"]), origen });
 
 // --- Acceso (fase 2) ---
-export const LARGO_CONTRASENA = { min: 8, max: 72 } as const; // 72: límite de bcrypt, que usa Supabase
+export { LARGO_CONTRASENA };
 
 const correo = z.string().trim().toLowerCase().max(254).pipe(z.email());
 const contrasena = z.string().min(LARGO_CONTRASENA.min).max(LARGO_CONTRASENA.max);

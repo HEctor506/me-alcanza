@@ -1,12 +1,13 @@
 "use server";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { sitio } from "@/config/sitio";
 import { siguienteSeguro } from "@/lib/acceso/rutas";
 import {
   esquemaCorreo, esquemaEntrar, esquemaEnlace, esquemaNombre, esquemaNuevaContrasena, esquemaRegistroCuenta, LARGO_CONTRASENA,
 } from "@/lib/validacion";
-import { registrarError } from "./peticion";
+import { huellaCorreo, huellaDe, registrarError } from "./peticion";
 import { clienteAdmin, clienteSupabase, origenPeticion, SinAcceso } from "./supabase";
 
 export type Estado = {
@@ -52,6 +53,22 @@ function fallo(donde: string, e: unknown): Estado {
 
 const texto = (fd: FormData, campo: string) => String(fd.get(campo) ?? "");
 
+/**
+ * Límite por persona y por correo para entrar, registrarse, recuperar y reenviar (ver la migración limites_acceso).
+ * Si el límite no se puede consultar, no se bloquea a nadie: Supabase tiene además los suyos.
+ */
+async function limiteAcceso(correo: string): Promise<Estado> {
+  if (!process.env.SUPABASE_SECRET_KEY) return undefined; // solo en desarrollo sin la clave secreta
+  try {
+    const { data, error } = await clienteAdmin().rpc("consumir_limite_acceso", { p_huella: huellaDe(await headers()), p_correo: huellaCorreo(correo) });
+    if (error) throw new Error(`consumir_limite_acceso: ${error.code ?? "sin código"}`);
+    if (data === false) return { error: "Hubo muchos intentos. Espera unos minutos y prueba de nuevo." };
+  } catch (e) {
+    registrarError("limite-acceso", e);
+  }
+  return undefined;
+}
+
 const recordar = (fd: FormData, e: Estado): Estado => e && { ...e, valores: { correo: texto(fd, "correo").slice(0, 254), nombre: texto(fd, "nombre").slice(0, 60) } };
 
 // ---------- Registro, entrada y recuperación ----------
@@ -66,6 +83,8 @@ async function registrarseSinRecordar(fd: FormData): Promise<Estado> {
     return { error, campo };
   }
   const { nombre, correo, contrasena } = r.data;
+  const limite = await limiteAcceso(correo);
+  if (limite) return limite;
   let conSesion = false;
   try {
     const supabase = await clienteSupabase();
@@ -91,6 +110,8 @@ async function registrarseSinRecordar(fd: FormData): Promise<Estado> {
 async function entrarSinRecordar(fd: FormData): Promise<Estado> {
   const r = esquemaEntrar.safeParse({ correo: texto(fd, "correo"), contrasena: texto(fd, "contrasena") });
   if (!r.success) return { error: "Escribe tu correo y tu contraseña.", campo: r.error.issues[0]?.path[0] === "correo" ? "correo" : "contrasena" };
+  const limite = await limiteAcceso(r.data.correo);
+  if (limite) return limite;
   try {
     const supabase = await clienteSupabase();
     const { error } = await supabase.auth.signInWithPassword({ email: r.data.correo, password: r.data.contrasena });
@@ -105,6 +126,8 @@ async function entrarSinRecordar(fd: FormData): Promise<Estado> {
 export async function reenviarConfirmacion(_: Estado, fd: FormData): Promise<Estado> {
   const r = esquemaCorreo.safeParse({ correo: texto(fd, "correo") });
   if (!r.success) return { error: "Falta el correo." };
+  const limite = await limiteAcceso(r.data.correo);
+  if (limite) return limite;
   try {
     const supabase = await clienteSupabase();
     const { error } = await supabase.auth.resend({
@@ -120,6 +143,8 @@ export async function reenviarConfirmacion(_: Estado, fd: FormData): Promise<Est
 async function recuperarSinRecordar(fd: FormData): Promise<Estado> {
   const r = esquemaCorreo.safeParse({ correo: texto(fd, "correo") });
   if (!r.success) return { error: "Escribe un correo completo, como nombre@correo.com.", campo: "correo" };
+  const limite = await limiteAcceso(r.data.correo);
+  if (limite) return limite;
   try {
     const supabase = await clienteSupabase();
     const { error } = await supabase.auth.resetPasswordForEmail(r.data.correo, { redirectTo: `${await origenPeticion()}/auth/confirmar` });
