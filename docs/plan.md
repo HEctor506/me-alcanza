@@ -7,10 +7,10 @@ Aprobado el 28 de diciembre de 2026.
 |---|---|---|
 | 1. Landing | Demo sin cuenta, precios, preguntas, lista de espera, SEO y borrador de privacidad | Hecha en local y subida a GitHub. Sin publicar |
 | 2. Acceso | Google, correo y contraseña, recuperación, perfil, eliminar cuenta, aviso en TikTok/Instagram | Hecha en local y probada contra un Supabase falso. Falta conectar el Supabase real y Google |
-| 3. Panel Gratis | Gastos, gastos fijos, "¿Me alcanza?", resumen, 1 meta, PWA | Primera versión en local; detalles en `bitacora.md` |
-| 4. Pro | Metas ilimitadas, deudas, cobros, exportar `.xlsx`, límites por plan | Pendiente |
+| 3. Panel Gratis | Gastos, gastos fijos, "¿Me alcanza?", resumen, 1 meta, PWA | Hecha en local (31 dic). Falta probar la instalación en un celular |
+| 4. Pro | Metas ilimitadas, deudas, cobros, exportar `.xlsx`, límites por plan | Hecha en local (31 dic) |
 | 5. Freemius | Checkout, webhook, cancelación, pruebas en sandbox | Pendiente |
-| 6. Administrador y correos | Usuarios, planes, métricas, correos transaccionales | Pendiente |
+| 6. Administrador y correos | Usuarios, planes, métricas, correos transaccionales | Administrador hecho en local (31 dic). Correos: falta correo propio (SMTP) |
 | 7. Lanzamiento | Textos legales, seguridad, restaurar una copia, despliegue, checklist | Pendiente |
 
 Al final de cada fase: ejecutarla, probarla y decir qué quedó hecho y qué falta.
@@ -39,7 +39,7 @@ Next.js, TypeScript, Tailwind, Supabase y Netlify.
 | Pagos | `suscripciones`, `webhook_eventos` |
 | Operación | `lista_espera`, `eventos`, `limites_peticiones`, `auditoria_admin` |
 
-De estas tablas, la fase 1 creó `lista_espera`, `eventos` y `limites_peticiones`, y la fase 2 `perfiles`, `cuentas` y `consentimientos`.
+Ya existen todas salvo `suscripciones` y `webhook_eventos` (fase 5). La fase 3 agregó además `ajustes`.
 
 ## Fase 2: cómo funciona el acceso
 - Todo pasa por el servidor: el navegador nunca habla con Supabase y las claves no salen del servidor.

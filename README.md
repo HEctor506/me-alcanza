@@ -1,6 +1,6 @@
 # ¿Me alcanza?
 
-Fase 1: landing con demo y lista de espera. Fase 2: cuentas (correo y contraseña, Google, recuperación, perfil, eliminar cuenta).
+Landing, cuentas, panel con gastos, gastos fijos, deudas, cobros, metas y Excel, y panel de administración. Estado y pendientes: `docs/bitacora.md`.
 
 ## En tu computadora
 Requiere Node 26.

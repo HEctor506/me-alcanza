@@ -121,7 +121,8 @@ test("no redirige a otra web después de entrar", async ({ page, request }) => {
 test("Google: pide edad y privacidad la primera vez y luego entra directo", async ({ page }) => {
   await page.goto("/entrar");
   await page.getByRole("link", { name: "Continuar con Google" }).click();
-  await expect(page).toHaveURL(/\/(bienvenida|panel)/);
+  // Cuatro redirecciones seguidas (app → "Google" → app → panel): con la máquina cargada pueden pasar de 5 s.
+  await expect(page).toHaveURL(/\/(bienvenida|panel)/, { timeout: 15_000 });
   if (page.url().includes("/bienvenida")) {
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.locator("form [role=alert]")).toContainText("Marca la casilla");

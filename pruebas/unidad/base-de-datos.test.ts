@@ -216,3 +216,120 @@ describe("dinero (fase 3)", () => {
     expect((await misDatos()).aportes).toEqual([]);
   });
 });
+
+describe("Pro (fase 4)", () => {
+  type D = { movimientos: { monto: number; tipo: string; deuda_id: string | null; cobro_id: string | null }[]; metas: { id: string; nombre: string }[]; aportes: { id: string; monto: number }[]; deudas: { id: string }[]; cobros: { id: string; cobrado_en: string | null }[]; fijos: { id: string; nombre: string; monto: number }[] };
+  const datos = async () => (await db.query<{ r: D }>("select public.mis_datos() r")).rows[0]!.r;
+  const deuda = () => db.query("select public.guardar_deuda(null, 'Celular', 3000, 3, 1, 10, '2026-12-01')");
+  const vencer = (id: string) => db.exec(`reset role; update public.cuentas set prueba_hasta = now() - interval '1 day' where id = '${id}'`);
+
+  it("deudas: se crean en Pro, se pagan sin pasar del total y cuentan los pagos", async () => {
+    await comoUsuario(await crearUsuario());
+    await deuda();
+    const id = (await datos()).deudas[0]!.id;
+    const pagar = async () => (await db.query<{ r: string }>("select public.pagar_deuda($1, '2026-12-10') r", [id])).rows[0]!.r;
+    expect([await pagar(), await pagar(), await pagar()]).toEqual(["ok", "ok", "pagada"]); // 3 cuotas, 1 pagada antes
+    expect((await datos()).movimientos.filter((m) => m.deuda_id === id)).toHaveLength(2);
+  });
+  it("cobros: al cobrar se anota el ingreso y al deshacer se quita", async () => {
+    await comoUsuario(await crearUsuario());
+    await db.query("select public.guardar_cobro(null, 'Pedro', 2000, 'taxi', '2026-12-01')");
+    const id = (await datos()).cobros[0]!.id;
+    await db.query("select public.marcar_cobrado($1, true, '2026-12-15')", [id]);
+    await db.query("select public.marcar_cobrado($1, true, '2026-12-15')", [id]); // dos veces no duplica
+    expect((await datos()).movimientos).toMatchObject([{ tipo: "ingreso", monto: 2000, cobro_id: id }]);
+    await db.query("select public.marcar_cobrado($1, false, '2026-12-15')", [id]);
+    expect(await datos()).toMatchObject({ movimientos: [], cobros: [{ cobrado_en: null }] });
+  });
+  it("al terminar la prueba: deudas, cobros y metas extra en solo lectura; pagar cuotas y borrar sí", async () => {
+    const id = await crearUsuario();
+    await comoUsuario(id);
+    await deuda();
+    await db.query("select public.guardar_cobro(null, 'Pedro', 2000, '', '2026-12-01')");
+    await db.query("select public.crear_meta('Primera', 5000)");
+    await db.query("select public.crear_meta('Segunda', 5000)");
+    const antes = await datos();
+    const [primera, segunda] = antes.metas.map((m) => m.id);
+    await vencer(id);
+    await comoUsuario(id);
+    await expect(deuda()).rejects.toThrow(/solo_pro/);
+    await expect(db.query("select public.guardar_cobro(null, 'Ana', 1, '', '2026-12-01')")).rejects.toThrow(/solo_pro/);
+    await expect(db.query("select public.marcar_cobrado($1, true, '2026-12-15')", [antes.cobros[0]!.id])).rejects.toThrow(/solo_pro/);
+    await expect(db.query("select public.aportar($1, 100, '2026-12-10')", [segunda])).rejects.toThrow(/solo_pro/);
+    await expect(db.query("select public.editar_meta($1, 'X', 10)", [segunda])).rejects.toThrow(/solo_pro/);
+    await db.query("select public.aportar($1, 100, '2026-12-10')", [primera]);
+    await db.query("select public.editar_meta($1, 'Viaje', 9000)", [primera]);
+    expect((await db.query<{ r: string }>("select public.pagar_deuda($1, '2026-12-10') r", [antes.deudas[0]!.id])).rows[0]!.r).toBe("ok");
+    await db.query("select public.borrar_dato('deuda', $1)", [antes.deudas[0]!.id]);
+    await db.query("select public.borrar_dato('cobro', $1)", [antes.cobros[0]!.id]);
+    await db.query("select public.borrar_dato('meta', $1)", [segunda]);
+    expect(await datos()).toMatchObject({ deudas: [], cobros: [], metas: [{ id: primera, nombre: "Viaje" }] });
+  });
+  it("editar fijo, borrar un aporte sin dejar la meta en negativo, y nadie toca lo ajeno", async () => {
+    const [ana, luis] = [await crearUsuario(), await crearUsuario()];
+    await comoUsuario(ana);
+    await db.query("select public.guardar_fijo('Luz', 1500, 5, '2026-12-01')");
+    await db.query("select public.crear_meta('Viaje', 5000)");
+    const d = await datos();
+    await db.query("select public.editar_fijo($1, 'Luz eléctrica', 1800, 6)", [d.fijos[0]!.id]);
+    await db.query("select public.aportar($1, 100, '2026-12-10')", [d.metas[0]!.id]);
+    await db.query("select public.aportar($1, -80, '2026-12-11')", [d.metas[0]!.id]);
+    const deposito = (await datos()).aportes.find((a) => a.monto === 100)!.id;
+    await expect(db.query("select public.borrar_dato('aporte', $1)", [deposito])).rejects.toThrow(/retirar más/);
+    expect((await datos()).fijos[0]).toMatchObject({ nombre: "Luz eléctrica", monto: 1800 });
+
+    await comoUsuario(luis);
+    await db.query("select public.editar_fijo($1, 'Hackeado', 1, 1)", [d.fijos[0]!.id]);
+    await db.query("select public.borrar_dato('aporte', $1)", [deposito]);
+    await comoUsuario(ana);
+    expect((await datos()).fijos[0]!.nombre).toBe("Luz eléctrica");
+    expect((await datos()).aportes).toHaveLength(2);
+  });
+  it("límite de 90 cambios por minuto por persona", async () => {
+    await comoUsuario(await crearUsuario());
+    const r: boolean[] = [];
+    for (let i = 0; i < 91; i++) r.push((await db.query<{ r: boolean }>("select public.consumir_mi_limite() r")).rows[0]!.r);
+    expect(r.slice(0, 90).every(Boolean)).toBe(true);
+    expect(r[90]).toBe(false);
+  });
+  it("nadie lee las tablas nuevas directamente", async () => {
+    await comoUsuario(await crearUsuario());
+    for (const t of ["deudas", "cobros", "auditoria_admin"]) await expect(db.query(`select * from public.${t}`)).rejects.toThrow(/permission denied/);
+    await expect(db.query("select public.exigir_pro(gen_random_uuid())")).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("administración (fase 6)", () => {
+  const hacerAdmin = (id: string) => db.exec(`reset role; update public.cuentas set rol = 'admin' where id = '${id}'`);
+
+  it("solo un admin ve el resumen y la lista; nunca montos ni movimientos", async () => {
+    const [admin, ana] = [await crearUsuario({ nombre: "Admin" }), await crearUsuario({ nombre: "Ana" })];
+    await comoUsuario(ana);
+    await db.query("select public.guardar_movimiento(null, 'gasto', 98765, 'Comida', 'secreto', '2026-12-10')");
+    for (const f of ["admin_resumen()", "admin_usuarios('', 0)", "admin_auditoria()"]) await expect(db.query(`select public.${f}`)).rejects.toThrow(/Solo administradores/);
+    await expect(db.query("select public.admin_extender_prueba($1, 30)", [ana])).rejects.toThrow(/Solo administradores/);
+
+    await hacerAdmin(admin);
+    await comoUsuario(admin);
+    const resumen = (await db.query<{ r: Record<string, unknown> }>("select public.admin_resumen() r")).rows[0]!.r;
+    expect(resumen).toMatchObject({ usuarios: 2, admins: 1, en_prueba: 1, activos_7_dias: 1 });
+    const lista = (await db.query<{ r: { total: number; usuarios: Record<string, unknown>[] } }>("select public.admin_usuarios('an', 0) r")).rows[0]!.r;
+    expect(lista.total).toBe(1);
+    expect(lista.usuarios[0]).toMatchObject({ nombre: "Ana", plan: "pro", rol: "usuario" });
+    expect(JSON.stringify([resumen, lista])).not.toMatch(/98765|secreto/);
+  });
+  it("extender y terminar la prueba quedan en la auditoría", async () => {
+    const [admin, ana] = [await crearUsuario(), await crearUsuario()];
+    await hacerAdmin(admin);
+    await comoUsuario(admin);
+    await db.query("select public.admin_terminar_prueba($1)", [ana]);
+    await db.query("select public.admin_extender_prueba($1, 30)", [ana]);
+    await expect(db.query("select public.admin_extender_prueba($1, 0)", [ana])).rejects.toThrow(/rango/);
+    const audit = (await db.query<{ r: { accion: string; detalle: { dias?: number } }[] }>("select public.admin_auditoria() r")).rows[0]!.r;
+    expect(audit.map((a) => a.accion)).toEqual(["extender_prueba", "terminar_prueba"]);
+    await db.exec("reset role");
+    const dias = (await db.query<{ d: number }>("select (extract(epoch from prueba_hasta - now()) / 86400)::float8 d from public.cuentas where id = $1", [ana])).rows[0]!.d;
+    expect(dias).toBeGreaterThan(29.9);
+    expect(dias).toBeLessThanOrEqual(30);
+  });
+});

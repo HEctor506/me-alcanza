@@ -15,7 +15,9 @@ Los nombres de los botones pueden cambiar un poco. Haz las partes en orden: con 
    - `supabase/migrations/20261228000200_fase2_cuentas.sql`
    - `supabase/migrations/20261230000100_admin_con_pro.sql`
    - `supabase/migrations/20261230000200_fase3_dinero.sql`
-3. **Table Editor**: las seis tablas (`lista_espera`, `eventos`, `limites_peticiones`, `perfiles`, `cuentas`, `consentimientos`) deben mostrar RLS activado.
+   - `supabase/migrations/20261231000100_fase4_pro.sql`
+   - `supabase/migrations/20261231000200_fase6_admin.sql`
+3. **Table Editor**: todas las tablas deben mostrar RLS activado (son 14: `lista_espera`, `eventos`, `limites_peticiones`, `perfiles`, `cuentas`, `consentimientos`, `ajustes`, `movimientos`, `gastos_fijos`, `metas`, `aportes_ahorro`, `deudas`, `cobros`, `auditoria_admin`).
 4. **Project Settings → API Keys**: copia la clave **publishable** (`sb_publishable_...`) y la **secret** (`sb_secret_...`). La URL del proyecto (`https://xxxx.supabase.co`) está en **Project Settings → Data API**.
 5. Pégalas en `.env.local` (ya existe, con `HUELLA_SECRETA` generada): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`. **No pegues la clave secret en chats ni en el código.**
 6. **Authentication → URL Configuration**:
@@ -82,4 +84,4 @@ Freemius (fase 5), correos propios y Sentry (fases 6 y 7) se documentan al const
 - Cuentas por día: `select date(creado_en), count(*) from cuentas group by 1 order by 1 desc;`
 
 ## Dar el rol de administrador
-`update cuentas set rol = 'admin' where id = (select id from auth.users where email = 'tu@correo.com');` El administrador tiene todas las funciones Pro sin pagar (requiere la migración `20261230000100_admin_con_pro.sql`). El panel de administración llega en la fase 6.
+`update cuentas set rol = 'admin' where id = (select id from auth.users where email = 'tu@correo.com');` El administrador tiene todas las funciones Pro sin pagar y ve **Admin** en el menú (`/admin`): usuarios, planes, registros por día, visitas de la landing, y puede dar días de Pro o terminar una prueba. Nunca ve montos ni movimientos de nadie. Cada cambio queda en la tabla `auditoria_admin`.

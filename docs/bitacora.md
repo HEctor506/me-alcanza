@@ -21,19 +21,27 @@ El plan completo está en `docs/plan.md` y los pasos con cada clic en `docs/conf
 Sin las claves de Supabase la landing funciona igual (guarda la lista de espera en `.datos-locales/`) y las pantallas de cuenta dicen "El acceso todavía no está configurado".
 
 ### Comprobar que todo está bien
-    npm test                            # 123 pruebas: cálculo, base de datos, API y acceso
-    npm run build && npm run test:e2e   # 21 pruebas de navegador contra un Supabase falso
+    npm test                            # 139 pruebas: cálculo, base de datos, API, acceso, panel y Excel
+    npm run build && npm run test:e2e   # 26 pruebas de navegador contra un Supabase falso
     npm run lint && npm run tipos
 
 ---
 
 ## Pendiente de tu parte
 
-### Para ver el panel funcionando (hacer primero)
+### En esta computadora (Windows de la casa)
+- [ ] Completar `SUPABASE_URL` en `.env.local` (las dos claves ya están). Va así: `https://xxxx.supabase.co`, sin barra al final. Está en Supabase → Project Settings → Data API.
+
+### Para ver todo funcionando (hacer primero)
 - [ ] Supabase → SQL Editor: ejecutar `supabase/migrations/20261230000100_admin_con_pro.sql` (se puede repetir sin problema).
-- [ ] Ejecutar **una sola vez** `supabase/migrations/20261230000200_fase3_dinero.sql`. **Sin esto `/panel` muestra un error.**
+- [ ] Ejecutar **una sola vez cada una, en este orden**:
+  - [ ] `supabase/migrations/20261230000200_fase3_dinero.sql`
+  - [ ] `supabase/migrations/20261231000100_fase4_pro.sql`
+  - [ ] `supabase/migrations/20261231000200_fase6_admin.sql`
+  - **Sin estas, `/panel` muestra un error.** Si una falla diciendo que algo "already exists", ya estaba ejecutada: sigue con la siguiente.
 - [ ] Darte el rol de administrador (cambia el correo): `update public.cuentas set rol = 'admin' where id = (select id from auth.users where email = 'tu@correo.com') returning rol;`
-- [ ] Entrar a `/panel`: pedirá aceptar la privacidad nueva. Probar sueldo, un gasto, un gasto fijo y una meta.
+- [ ] Entrar a `/panel`: pedirá aceptar la privacidad nueva. Probar sueldo, un gasto, un gasto fijo, una meta, una deuda, un cobro y «Descargar Excel».
+- [ ] Entrar a `/admin` (aparece «Admin» en el menú).
 
 ### Supabase (ya avanzado)
 - [x] Proyecto creado, migraciones de las fases 1 y 2 ejecutadas y claves en `.env.local` (comprobado el 30 dic).
@@ -70,6 +78,8 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 
 ## Preguntas abiertas
 - Quien elimina su cuenta y se registra de nuevo recibe otra prueba de 14 días. ¿Se evita? Decidir en la fase 5.
+- **Decidido por Claude, confirmar:** en Gratis se puede seguir marcando cuotas de deudas como pagadas (el plan dice "solo lectura"). Sin eso la app diría para siempre que la cuota está atrasada, porque las deudas siguen contando en el cálculo. Borrar lo propio también se permite siempre.
+- **Decidido por Claude, confirmar:** lo que cobras de «Te deben» se suma al sueldo esperado (no queda "dentro" del sueldo como los demás ingresos), porque es dinero devuelto, no sueldo.
 - Cambiar el correo de la cuenta no está hecho; por ahora se pide por correo.
 
 ## Notas técnicas
@@ -81,6 +91,34 @@ Sin las claves de Supabase la landing funciona igual (guarda la lista de espera 
 ---
 
 ## Historial
+
+### 31 dic 2026: Fase 3 completa, Fase 4 (Pro) y panel de administración (fase 6)
+Hecho en local y probado contra un Supabase falso. **Falta ejecutar las migraciones nuevas en el Supabase real** (ver arriba).
+
+**Fase 3, lo que faltaba**
+- Editar gastos fijos y metas. Historial de ahorro con botón para borrar un aporte (sin dejar la meta en negativo).
+- Calendario: marca ingresos y días de pago de fijos y cuotas; tocar un día anota en esa fecha.
+- Iconos PNG de 192 y 512 para instalar en Android (`/iconos/192`, `/iconos/512`).
+- Límite de 90 cambios por minuto por persona en el panel.
+
+**Fase 4 (Pro)**
+- Deudas en cuotas: total, ya pagadas, día de pago y primera cuota pendiente; «Pagar cuota» anota el gasto y no deja pasar del total. Cuentan en «¿Me alcanza?».
+- «Te deben»: a quién le prestaste y cuánto. «Ya me pagó» anota el ingreso; «Deshacer» lo quita.
+- Metas ilimitadas en Pro. Exportar todo a Excel (`.xlsx`, seis hojas) desde el panel.
+- Límites del plan en la base: al terminar la prueba, deudas, cobros y metas extra quedan en solo lectura.
+- Privacidad ampliada (versión `borrador-2026-12-31-pro`): menciona los nombres de quien te debe y la descarga.
+
+**Fase 6, lo que no necesita servicios externos**
+- `/admin` (solo rol `admin`): usuarios con búsqueda, planes, registros por día, visitas de la landing, dar días de Pro o terminar una prueba, y la auditoría de esos cambios. La base nunca le entrega montos ni movimientos.
+
+**Pruebas:** 139 unitarias y 26 de navegador en verde, también repitiendo la tanda completa 3 veces seguidas (78 de 78).
+- La inestabilidad del 30 dic era la prueba de «Continuar con Google»: con la máquina cargada, sus cuatro redirecciones pasaban de los 5 s de espera, y el Supabase falso podía crear el usuario de Google dos veces si dos pruebas entraban a la vez. Corregidas las dos cosas.
+
+**Falta**
+- Fase 5 (Freemius): necesita tu cuenta de Freemius (ver "Pendiente de tu parte").
+- Fase 6, correos transaccionales: necesitan correo propio (SMTP, por ejemplo Resend).
+- Fase 7: textos legales revisados, dominio, copia de seguridad (necesita la contraseña de la base) y checklist.
+- Instalación en el celular sin probar en un teléfono real. Sin «Deshacer» ni datos de ejemplo.
 
 ### 30 dic 2026: Fase 3 (panel Gratis), primera versión
 Hecha en local y probada contra un Supabase falso. **Falta ejecutar sus migraciones en el Supabase real.**
@@ -102,7 +140,7 @@ Hecha en local y probada contra un Supabase falso. **Falta ejecutar sus migracio
 - Al terminar la prueba, las metas extra aún admiten aportes; deben quedar en solo lectura (fase 4).
 - **Pruebas de navegador inestables:** pasaron las 21 en una tanda completa, pero en la última fallaron 2 de acceso (entrar con Google y accesibilidad de las pantallas de acceso): 19 de 21. Antes hubo otras tandas con tiempos agotados. Falta encontrar la causa.
 
-**Siguiente:** fase 4 (deudas, cobros, metas ilimitadas y exportar a Excel).
+**Siguiente:** hecho el 31 dic (ver arriba).
 
 ### 28 dic 2026: Fase 2 (acceso)
 Hecho en local y probado contra un Supabase falso. **Falta conectar el Supabase real** (ver "Pendiente de tu parte").

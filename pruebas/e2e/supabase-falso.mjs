@@ -40,6 +40,7 @@ const sesiones = new Map(); // refresh_token → { id, sesion }
 const sesionesVivas = new Set();
 const codigos = new Map(); // código de Google → { id, reto }
 const correos = []; // { correo, tipo, enlace }
+let colaGoogle = Promise.resolve();
 
 const b64 = (x) => Buffer.from(typeof x === "string" ? x : JSON.stringify(x)).toString("base64url");
 const ahora = () => Math.floor(Date.now() / 1000);
@@ -144,7 +145,9 @@ async function auth(metodo, ruta, query, cuerpo, cabeceras) {
   // "Google": sin pantalla intermedia, entra directo como google@correo.com y vuelve con un código.
   if (metodo === "GET" && ruta === "/authorize") {
     const email = "google@correo.com";
-    const u = buscarPorCorreo(email) ?? (await crearUsuario(email, null, { full_name: "Gabriela Google", email_verified: true }, "google", true));
+    // En serie: dos inicios con Google al mismo tiempo no deben crear el mismo usuario dos veces.
+    const u = await (colaGoogle = colaGoogle.then(async () =>
+      buscarPorCorreo(email) ?? (await crearUsuario(email, null, { full_name: "Gabriela Google", email_verified: true }, "google", true))));
     const codigo = randomUUID();
     codigos.set(codigo, { id: u.id, reto: query.get("code_challenge") });
     const destino = new URL(query.get("redirect_to"));
@@ -213,6 +216,15 @@ createServer((req, res) => {
         const secreta = req.headers.apikey === CLAVE_SECRETA;
         const rol = jwt ? "authenticated" : secreta ? "service_role" : "anon";
         r = { estado: 200, cuerpo: await rpc(url.pathname.slice("/rest/v1/rpc/".length), cuerpo, rol, jwt?.sub) };
+      } else if (url.pathname === "/_pruebas/cuenta" && req.method === "POST") {
+        // Solo pruebas: { correo, rol?: "admin", vencer?: true } cambia el rol o termina la prueba de Pro.
+        const u = buscarPorCorreo(cuerpo.correo);
+        if (!u) r = error(404, "user_not_found", "No existe");
+        else {
+          if (cuerpo.rol) await db.query("update public.cuentas set rol = $1 where id = $2", [cuerpo.rol, u.id]);
+          if (cuerpo.vencer) await db.query("update public.cuentas set prueba_hasta = now() - interval '1 second' where id = $1", [u.id]);
+          r = { estado: 200, cuerpo: { ok: true } };
+        }
       } else if (url.pathname === "/_pruebas/correos") {
         r = { estado: 200, cuerpo: correos.filter((c) => c.correo === url.searchParams.get("correo")) };
       } else {

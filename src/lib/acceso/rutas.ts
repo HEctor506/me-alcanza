@@ -1,7 +1,7 @@
 /** Rutas y configuración del acceso. Sin "server-only": también lo usa el proxy. */
 
 /** Necesitan sesión. */
-export const RUTAS_PRIVADAS = ["/panel", "/cuenta", "/bienvenida", "/nueva-contrasena"] as const;
+export const RUTAS_PRIVADAS = ["/panel", "/cuenta", "/admin", "/bienvenida", "/nueva-contrasena"] as const;
 /** Con sesión abierta no tiene sentido verlas: se va directo al panel. */
 export const RUTAS_DE_ENTRADA = ["/entrar", "/registro"] as const;
 

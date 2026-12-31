@@ -42,5 +42,5 @@ export async function proxy(req: NextRequest) {
 
 export const config = {
   // Solo las páginas de la cuenta: la landing y las APIs públicas no gastan una consulta a Supabase.
-  matcher: ["/panel/:path*", "/cuenta/:path*", "/bienvenida", "/nueva-contrasena", "/entrar", "/registro"],
+  matcher: ["/panel/:path*", "/cuenta/:path*", "/admin/:path*", "/bienvenida", "/nueva-contrasena", "/entrar", "/registro"],
 };

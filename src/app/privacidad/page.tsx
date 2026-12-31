@@ -32,7 +32,8 @@ export default function Privacidad() {
           <ul>
             <li><strong>Tu cuenta:</strong> tu correo, tu nombre si nos lo das, tu contraseña guardada de forma que nadie puede leerla, la fecha de registro, la versión de esta política que aceptaste y que declaraste tener 18 años o más.</li>
             <li><strong>Si entras con Google:</strong> Google nos envía tu nombre, tu correo y el enlace a tu foto de perfil. No usamos la foto. Nunca recibimos tu contraseña de Google.</li>
-            <li><strong>Tu dinero:</strong> lo que tú anotas: ingresos, gastos, notas, gastos fijos, sueldo, metas y ahorros. Solo tú puedes verlo en la app. No nos conectamos a tu banco.</li>
+            <li><strong>Tu dinero:</strong> lo que tú anotas: ingresos, gastos, notas, gastos fijos, deudas en cuotas, sueldo, metas y ahorros. Solo tú puedes verlo en la app; quien administra la app ve tu correo, tu plan y fechas, pero no tus montos ni tus notas. No nos conectamos a tu banco.</li>
+            <li><strong>Quién te debe:</strong> si usas «Te deben», el nombre que escribas de esa persona, el monto y tu nota. Escribe solo lo necesario para reconocerla (por ejemplo, su nombre de pila). Nunca le escribimos ni la contactamos.</li>
             <li><strong>Sesión:</strong> cookies necesarias para mantenerte dentro de tu cuenta. No usamos cookies de publicidad ni de analítica.</li>
             <li><strong>Lista de espera:</strong> tu correo, la fecha, la versión de esta política que aceptaste y el enlace de campaña por el que llegaste, si lo hay (por ejemplo, “tiktok”).</li>
             <li><strong>Conteo de visitas:</strong> cuántas veces se abre la página y se usa la prueba. Sin cookies, sin tu IP y sin vincularlo a tu correo. Si tu navegador pide no ser rastreado, no te contamos.</li>
@@ -50,7 +51,7 @@ export default function Privacidad() {
           <p>Tu cuenta se guarda hasta que la elimines. Puedes hacerlo desde <strong>Mi cuenta → Eliminar cuenta</strong>: se borra de inmediato junto con todo lo que guardaste. El correo de la lista de espera lo guardamos hasta 6 meses después de avisarte del lanzamiento, o hasta que pidas borrarlo, lo que ocurra primero.</p>
 
           <h2>Tus derechos</h2>
-          <p>Puedes pedir acceso, corrección, eliminación, oposición o una copia de tus datos escribiendo a <Correo /> desde el correo registrado. Es gratis y respondemos en un máximo de 15 días. También puedes acudir a la Superintendencia de Protección de Datos Personales del Ecuador.</p>
+          <p>Con el plan Pro puedes descargar tus datos en Excel desde el panel. También puedes pedir acceso, corrección, eliminación, oposición o una copia de tus datos escribiendo a <Correo /> desde el correo registrado. Es gratis y respondemos en un máximo de 15 días. También puedes acudir a la Superintendencia de Protección de Datos Personales del Ecuador.</p>
 
           <h2>Menores de edad</h2>
           <p>La app y la lista de espera son para personas de 18 años o más. Si un menor se registró, escríbenos y borraremos sus datos.</p>
